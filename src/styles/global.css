@@ -5139,3 +5139,157 @@ html.android-mobile .main {
     }
 }
 
+/* ── iOS Web App Install Guide & Banner ──────────────────────────────────── */
+.ios-install-banner {
+    margin: 16px 48px 4px;
+    padding: 12px 16px;
+    border-radius: 12px;
+    background: linear-gradient(
+        135deg,
+        color-mix(in srgb, var(--red) 16%, var(--surface2)),
+        var(--surface2)
+    );
+    border: 1px solid color-mix(in srgb, var(--red) 35%, var(--border));
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    flex-wrap: wrap;
+}
+
+.ios-install-banner-left {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    color: var(--text);
+}
+
+.ios-install-banner-title {
+    font-size: 14px;
+    font-weight: 700;
+}
+
+.ios-install-banner-sub {
+    font-size: 12.5px;
+    color: var(--text2);
+}
+
+.ios-install-banner-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.ios-guide-modal {
+    max-width: 520px;
+    width: calc(100vw - 28px);
+    padding: 22px;
+}
+
+.ios-guide-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 18px;
+}
+
+.ios-guide-title-wrap {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.ios-guide-icon {
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: color-mix(in srgb, var(--red) 18%, transparent);
+    border: 1px solid color-mix(in srgb, var(--red) 40%, transparent);
+    color: var(--red);
+    flex-shrink: 0;
+}
+
+.ios-guide-title {
+    font-size: 18px;
+    font-weight: 700;
+    color: var(--text);
+}
+
+.ios-guide-sub {
+    font-size: 13px;
+    color: var(--text3);
+    margin-top: 2px;
+}
+
+.ios-guide-steps {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.ios-guide-step {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 12px 14px;
+    border-radius: 10px;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+}
+
+.ios-guide-num {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    background: var(--red);
+    color: #fff;
+    font-size: 13px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    margin-top: 1px;
+}
+
+.ios-guide-step-title {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--text);
+    margin-bottom: 3px;
+}
+
+.ios-guide-step-desc {
+    font-size: 13px;
+    color: var(--text2);
+    line-height: 1.5;
+}
+
+.ios-guide-status--ok {
+    padding: 14px 16px;
+    border-radius: 10px;
+    background: rgba(72, 199, 116, 0.12);
+    border: 1px solid rgba(72, 199, 116, 0.35);
+    color: #48c774;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.ios-guide-footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-top: 18px;
+}
+
+@media (max-width: 768px) {
+    .ios-install-banner {
+        margin: 12px 14px 2px;
+    }
+}
+

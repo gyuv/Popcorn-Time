@@ -43,6 +43,23 @@ export function isWebApp() {
   );
 }
 
+export function isIosDevice() {
+  if (typeof navigator === "undefined") return false;
+  const ua = navigator.userAgent || "";
+  return (
+    /iPad|iPhone|iPod/.test(ua) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
+  );
+}
+
+export function isIosStandalone() {
+  if (typeof window === "undefined") return false;
+  return (
+    window.navigator?.standalone === true ||
+    window.matchMedia?.("(display-mode: standalone)")?.matches === true
+  );
+}
+
 export function openExternalUrl(url) {
   if (!url) return;
   if (typeof window !== "undefined" && window.electron?.openExternal) {

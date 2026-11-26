@@ -810,3 +810,21 @@ export const FastForwardIcon = ({ size = 16 }) => (
     <polygon points="2 19 11 12 2 5 2 19" />
   </svg>
 );
+
+export const PhoneInstallIcon = ({ size = 20 }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <rect x="6" y="2" width="12" height="20" rx="3" />
+    <line x1="12" y1="18" x2="12.01" y2="18" />
+    <path d="M12 7v6" />
+    <polyline points="9 10 12 13 15 10" />
+  </svg>
+);

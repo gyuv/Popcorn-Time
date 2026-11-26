@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from "react";
 import { imgUrl } from "../utils/api";
 import { useSeasonalEvent } from "../components/seasonalEvents.jsx";
-import { isAndroidTv, isElectronDesktop } from "../utils/platform";
+import { isAndroidTv, isElectronDesktop, isWebApp } from "../utils/platform";
 import {
   StreambertLogo,
   HomeIcon,
@@ -14,6 +14,7 @@ import {
   QuitIcon,
   BackIcon,
   HelpIcon,
+  PhoneInstallIcon,
 } from "./Icons";
 
 export default function Sidebar({
@@ -28,6 +29,7 @@ export default function Sidebar({
   onBack,
   onShowShortcuts,
   onOpenPrefs,
+  onOpenIosGuide,
 }) {
   if (isAndroidTv()) {
     return (
@@ -240,6 +242,13 @@ export default function Sidebar({
             onClick={onShowShortcuts}
             icon={<HelpIcon />}
             label="Help & Shortcuts (?)"
+          />
+        )}
+        {isWebApp() && onOpenIosGuide && (
+          <SideBtn
+            onClick={onOpenIosGuide}
+            icon={<PhoneInstallIcon size={19} />}
+            label="iOS Web App Guide"
           />
         )}
         <SideBtn

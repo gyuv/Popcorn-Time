@@ -1,0 +1,22 @@
+{
+  "name": "Popcorn-Time",
+  "short_name": "Popcorn-Time",
+  "description": "Stream movies, series and anime on Web, iOS, Android Mobile, and Android TV.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0a0a0a",
+  "theme_color": "#0a0a0a",
+  "icons": [
+    {
+      "src": "./logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon.png",
+      "sizes": "256x256",
+      "type": "image/png"
+    }
+  ]
+}

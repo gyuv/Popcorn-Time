@@ -33,6 +33,7 @@ import SetupScreen from "./components/SetupScreen";
 import CloseConfirmModal from "./components/CloseConfirmModal";
 import UpdateModal from "./components/UpdateModal";
 import TvPreferencesModal from "./components/TvPreferencesModal";
+import IosWebAppModal from "./components/IosWebAppModal";
 import { CheckIcon, FilmIcon } from "./components/Icons";
 import { loadTvPrefs, applyTvThemePreset } from "./utils/tvPrefs";
 import { ensureInitialFocus, dismissActiveOverlay } from "./utils/gamepadSpatialNav";
@@ -66,6 +67,7 @@ export default function App() {
   );
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [showPrefs, setShowPrefs] = useState(false);
+  const [showIosGuide, setShowIosGuide] = useState(false);
   const [platform, setPlatform] = useState(null);
 
   useEffect(() => {
@@ -1122,6 +1124,7 @@ export default function App() {
           onBack={navigateBack}
           onShowShortcuts={() => setShowShortcuts(true)}
           onOpenPrefs={() => setShowPrefs(true)}
+          onOpenIosGuide={() => setShowIosGuide(true)}
         />
 
         <div className="main">
@@ -1187,6 +1190,7 @@ export default function App() {
                 onToggleFavorite={toggleFavorite}
                 apiKey={apiKey}
                 onOpenPrefs={() => setShowPrefs(true)}
+                onOpenIosGuide={() => setShowIosGuide(true)}
               />
             )}
             {page === "movie" && selected && (
@@ -1260,6 +1264,7 @@ export default function App() {
                 apiKey={apiKey}
                 onChangeApiKey={changeApiKey}
                 initialSection={selected?.section}
+                onOpenIosGuide={() => setShowIosGuide(true)}
               />
             )}
             {page === "downloads" && (
@@ -1300,6 +1305,9 @@ export default function App() {
         )}
         {showPrefs && (
           <TvPreferencesModal onClose={() => setShowPrefs(false)} />
+        )}
+        {showIosGuide && (
+          <IosWebAppModal onClose={() => setShowIosGuide(false)} />
         )}
         {updateBanner && (
           <div

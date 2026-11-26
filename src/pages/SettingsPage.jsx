@@ -10,6 +10,7 @@ import {
 import {
   isAndroidTv,
   isElectronDesktop,
+  isWebApp,
   openExternalUrl,
 } from "../utils/platform";
 import { clearTmdbCache } from "../utils/api";
@@ -3407,6 +3408,7 @@ export default function SettingsPage({
   apiKey,
   onChangeApiKey,
   initialSection,
+  onOpenIosGuide,
 }) {
   const [downloadPath, setDownloadPath] = useState(
     () => storage.get(STORAGE_KEYS.DOWNLOAD_PATH) || "",
@@ -3762,6 +3764,33 @@ export default function SettingsPage({
           <Divider />
 
           <TmdbLanguageSection />
+
+          {isWebApp() && onOpenIosGuide && (
+            <>
+              <Divider />
+              <div style={{ marginBottom: 40 }}>
+                <div className="settings-section-title">
+                  iOS Web App (iPhone &amp; iPad)
+                </div>
+                <div
+                  style={{
+                    fontSize: 13,
+                    color: "var(--text3)",
+                    marginBottom: 14,
+                    lineHeight: 1.6,
+                  }}
+                >
+                  Install Popcorn-Time as a full-screen app on your iPhone or iPad
+                  with its own Home Screen icon: open this site in{" "}
+                  <strong>Safari</strong>, tap <strong>Share</strong>, and choose{" "}
+                  <strong>Add to Home Screen</strong>.
+                </div>
+                <button className="btn btn-primary" onClick={onOpenIosGuide}>
+                  Open iOS Install Guide
+                </button>
+              </div>
+            </>
+          )}
         </div>
 
         {/* ══════════════════════════════════════════════════════════════════ */}

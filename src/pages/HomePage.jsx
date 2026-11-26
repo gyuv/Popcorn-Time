@@ -2,13 +2,18 @@ import { useState, useEffect, useMemo, useCallback } from "react";
 import MediaCard from "../components/MediaCard";
 import TrendingCarousel from "../components/TrendingCarousel";
 import TvHomeView from "../components/TvHomeView";
-import { PlayIcon, StarIcon, WifiOffIcon } from "../components/Icons";
+import { PlayIcon, StarIcon, WifiOffIcon, PhoneInstallIcon } from "../components/Icons";
 import { imgUrl, tmdbFetch } from "../utils/api";
 import { useRatings, getRatingForItem } from "../utils/useRatings";
 import { isRestricted } from "../utils/ageRating";
 import { storage } from "../utils/storage";
 import { loadHomeLayout, loadHomeViewMode } from "../utils/homeLayout";
-import { isAndroidTv } from "../utils/platform";
+import {
+  isAndroidTv,
+  isWebApp,
+  isIosDevice,
+  isIosStandalone,
+} from "../utils/platform";
 import {
   PREFERRED_LANGUAGES,
   loadTvPrefs,
@@ -57,6 +62,7 @@ export default function HomePage({
   onToggleFavorite,
   apiKey,
   onOpenPrefs,
+  onOpenIosGuide,
 }) {
   const [recommendedItems, setRecommendedItems] = useState([]);
   const [topRatedItems, setTopRatedItems] = useState([]);
@@ -101,6 +107,15 @@ export default function HomePage({
   const { order: rowOrder, visible: rowVisible } = layout;
 
   const [viewMode] = useState(() => loadHomeViewMode());
+  const [iosBannerDismissed, setIosBannerDismissed] = useState(
+    () => !!storage.get("iosBannerDismissed"),
+  );
+  const showIosInstallBanner =
+    isWebApp() &&
+    isIosDevice() &&
+    !isIosStandalone() &&
+    !iosBannerDismissed &&
+    !!onOpenIosGuide;
 
   // Fetch language-specific shelves whenever preferred content languages are active
   useEffect(() => {
@@ -469,6 +484,38 @@ export default function HomePage({
                 More Info
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── iOS Web App Install Banner (iPhone / iPad Safari) ── */}
+      {showIosInstallBanner && (
+        <div className="ios-install-banner">
+          <div className="ios-install-banner-left">
+            <PhoneInstallIcon size={20} />
+            <div>
+              <div className="ios-install-banner-title">
+                Install Popcorn-Time on iPhone / iPad
+              </div>
+              <div className="ios-install-banner-sub">
+                Tap Share → Add to Home Screen in Safari for a full-screen app.
+              </div>
+            </div>
+          </div>
+          <div className="ios-install-banner-actions">
+            <button className="btn btn-primary" onClick={onOpenIosGuide}>
+              How to Install
+            </button>
+            <button
+              className="btn btn-ghost"
+              aria-label="Dismiss iOS install guide"
+              onClick={() => {
+                storage.set("iosBannerDismissed", true);
+                setIosBannerDismissed(true);
+              }}
+            >
+              ×
+            </button>
           </div>
         </div>
       )}
