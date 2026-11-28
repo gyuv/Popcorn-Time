@@ -463,7 +463,7 @@ body,
 .cards-grid {
     display: grid;
     gap: 16px;
-    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(calc(150px * var(--thumb-scale, 1)), 1fr));
 }
 
 body.compact-mode .cards-grid {
@@ -630,7 +630,7 @@ body.no-anim *::after {
 
 .scroll-row .card {
     flex-shrink: 0;
-    width: 150px;
+    width: calc(150px * var(--thumb-scale, 1));
 }
 
 /* ── Search Modal ───────────────────────────────────────────────────────── */
@@ -689,6 +689,23 @@ body.no-anim *::after {
     max-height: 480px;
     overflow-y: auto;
     padding: 8px;
+}
+
+html.android-tv .modal-overlay {
+    padding-top: 28px;
+}
+
+html.android-tv .search-box {
+    max-height: calc(100vh - 56px);
+    display: flex;
+    flex-direction: column;
+}
+
+html.android-tv .search-results {
+    flex: 1;
+    min-height: 0;
+    max-height: calc(100vh - 128px);
+    overflow-y: auto;
 }
 
 .search-result {
@@ -1130,7 +1147,7 @@ body.no-anim *::after {
 .episodes-grid {
     display: grid;
     gap: 10px;
-    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(calc(280px * var(--thumb-scale, 1)), 1fr));
 }
 
 .episode-card {
@@ -1224,7 +1241,7 @@ body.no-anim *::after {
 }
 
 .episode-thumb {
-    width: 110px;
+    width: calc(110px * var(--thumb-scale, 1));
     flex-shrink: 0;
     aspect-ratio: 16/9;
     border-radius: 5px;
@@ -4064,6 +4081,24 @@ html.android-tv body {
     user-select: none;
 }
 
+/* Remove expensive backdrop-filter blur and heavy transitions on Android TV for 60fps D-pad */
+html.android-tv *,
+html.android-tv *::before,
+html.android-tv *::after {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+}
+
+html.android-tv .card,
+html.android-tv .btn,
+html.android-tv .tv-chip,
+html.android-tv .tv-nav-pill,
+html.android-tv .tv-genre-pill,
+html.android-tv .season-btn,
+html.android-tv .episode-card {
+    transition: transform 0.08s ease, border-color 0.08s ease, background 0.08s ease !important;
+}
+
 html.android-tv .gamepad-focused {
     outline: 3px solid var(--accent, #e50914) !important;
     outline-offset: 3px !important;
@@ -4085,9 +4120,10 @@ html.android-tv .player-wrap:not(.player-wrap--fullscreen) [data-android-player-
     height: calc(100% - 54px) !important;
 }
 
-/* Hide hover-only sidebar tooltips on TV remote */
+/* Hide hover-only sidebar tooltips and episode "More" toggle on TV remote */
 html.android-tv .sidebar-btn .tooltip,
-html.android-tv .saved-thumb-tooltip {
+html.android-tv .saved-thumb-tooltip,
+html.android-tv .episode-desc-toggle {
     display: none !important;
 }
 
@@ -4097,7 +4133,7 @@ html.android-tv .saved-thumb-tooltip {
 
 html.android-tv,
 html.android-tv body {
-    scroll-padding-top: 92px;
+    scroll-padding-top: 68px;
 }
 
 html.android-tv body {
@@ -4113,9 +4149,9 @@ html.android-tv body {
 html.android-tv .main {
     margin-left: 0 !important;
     width: 100% !important;
-    padding-top: 84px !important;
-    padding-bottom: 48px !important;
-    scroll-padding-top: 92px;
+    padding-top: 56px !important;
+    padding-bottom: 32px !important;
+    scroll-padding-top: 68px;
 }
 
 /* ── Top Floating Glass TV Navigation Bar ───────────────────────────────── */
@@ -4124,13 +4160,13 @@ html.android-tv .main {
     top: 0;
     left: 0;
     right: 0;
-    height: 72px;
+    height: 56px;
     z-index: 4000;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 0 36px;
-    background: color-mix(in srgb, var(--bg, #06070b) 97%, #000);
+    padding: 0 24px;
+    background: linear-gradient(180deg, rgba(6, 7, 11, 0.94) 0%, rgba(6, 7, 11, 0.78) 100%);
     border-bottom: 1px solid rgba(255, 255, 255, 0.08);
     box-shadow: 0 8px 28px rgba(0, 0, 0, 0.72);
     backdrop-filter: blur(20px);
@@ -4143,22 +4179,22 @@ html[data-player-fullscreen="1"] .tv-topbar {
 .tv-topbar-left {
     display: flex;
     align-items: center;
-    gap: 14px;
+    gap: 10px;
 }
 
 .tv-brand {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
     cursor: pointer;
     flex-shrink: 0;
     white-space: nowrap;
 }
 
 .tv-brand-logo {
-    width: 36px;
-    height: 36px;
-    border-radius: 10px;
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
     overflow: hidden;
     flex-shrink: 0;
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
@@ -4166,8 +4202,8 @@ html[data-player-fullscreen="1"] .tv-topbar {
 
 .tv-brand-name {
     font-family: var(--font-display);
-    font-size: 22px;
-    letter-spacing: 1.8px;
+    font-size: 18px;
+    letter-spacing: 1.4px;
     color: #fff;
     white-space: nowrap;
 }
@@ -4175,10 +4211,10 @@ html[data-player-fullscreen="1"] .tv-topbar {
 .tv-topbar-nav {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 4px;
     background: rgba(255, 255, 255, 0.04);
     border: 1px solid rgba(255, 255, 255, 0.08);
-    padding: 5px 8px;
+    padding: 4px 6px;
     border-radius: 999px;
     flex-shrink: 0;
 }
@@ -4186,13 +4222,13 @@ html[data-player-fullscreen="1"] .tv-topbar {
 .tv-nav-pill {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
-    padding: 7px 15px;
+    gap: 6px;
+    padding: 5px 11px;
     border-radius: 999px;
     border: 1px solid transparent;
     background: transparent;
     color: rgba(255, 255, 255, 0.86);
-    font-size: 13.5px;
+    font-size: 12.5px;
     font-weight: 600;
     white-space: nowrap;
     flex-shrink: 0;
@@ -4201,15 +4237,15 @@ html[data-player-fullscreen="1"] .tv-topbar {
 }
 
 .tv-nav-pill svg {
-    width: 17px;
-    height: 17px;
+    width: 15px;
+    height: 15px;
     color: #fff;
     filter: drop-shadow(0 1px 6px rgba(255, 255, 255, 0.22));
     flex-shrink: 0;
 }
 
 .tv-nav-pill--icon {
-    padding: 8px 12px;
+    padding: 6px 10px;
     background: rgba(255, 255, 255, 0.1);
     border: 1px solid rgba(255, 255, 255, 0.22);
     backdrop-filter: blur(14px);
@@ -4234,11 +4270,11 @@ html[data-player-fullscreen="1"] .tv-topbar {
 }
 
 .tv-clock {
-    font-size: 13.5px;
+    font-size: 12.5px;
     font-weight: 600;
     color: rgba(255, 255, 255, 0.72);
     letter-spacing: 0.5px;
-    padding: 7px 12px;
+    padding: 5px 10px;
     border-radius: 8px;
     background: rgba(255, 255, 255, 0.05);
     white-space: nowrap;
@@ -4247,16 +4283,24 @@ html[data-player-fullscreen="1"] .tv-topbar {
 
 /* ── Cinematic Spotlight Hero ───────────────────────────────────────────── */
 .tv-home {
-    padding: 0 36px 40px;
+    padding: 0 0 32px;
+}
+
+.tv-home > .tv-shelf {
+    padding: 0 28px;
 }
 
 .tv-hero {
     position: relative;
-    height: 500px;
-    border-radius: 22px;
+    width: 100%;
+    height: calc(100vh - 56px);
+    min-height: 340px;
+    max-height: 460px;
+    border-radius: 0;
     overflow: hidden;
-    margin-bottom: 26px;
-    border: 1px solid rgba(255, 255, 255, 0.09);
+    margin-bottom: 18px;
+    border: none;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
     box-shadow: 0 28px 64px rgba(0, 0, 0, 0.65);
     display: flex;
     align-items: flex-end;
@@ -4282,8 +4326,8 @@ html[data-player-fullscreen="1"] .tv-topbar {
 .tv-hero-content {
     position: relative;
     z-index: 2;
-    max-width: 720px;
-    padding: 40px 48px;
+    max-width: 680px;
+    padding: 28px 36px;
 }
 
 .tv-hero-badges {
@@ -4314,21 +4358,21 @@ html[data-player-fullscreen="1"] .tv-topbar {
 
 .tv-hero-title {
     font-family: var(--font-display);
-    font-size: 56px;
+    font-size: 46px;
     line-height: 0.98;
     letter-spacing: 1.5px;
     color: #fff;
-    margin: 0 0 14px;
+    margin: 0 0 10px;
     text-shadow: 0 4px 24px rgba(0, 0, 0, 0.7);
 }
 
 .tv-hero-overview {
-    font-size: 15px;
-    line-height: 1.55;
+    font-size: 14px;
+    line-height: 1.45;
     color: rgba(255, 255, 255, 0.8);
-    margin: 0 0 24px;
+    margin: 0 0 16px;
     display: -webkit-box;
-    -webkit-line-clamp: 3;
+    -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
     overflow: hidden;
 }
@@ -4336,12 +4380,12 @@ html[data-player-fullscreen="1"] .tv-topbar {
 .tv-hero-actions {
     display: flex;
     align-items: center;
-    gap: 14px;
+    gap: 12px;
 }
 
 .tv-cta-btn {
-    padding: 13px 26px !important;
-    font-size: 15px !important;
+    padding: 10px 20px !important;
+    font-size: 14px !important;
     font-weight: 700 !important;
     border-radius: 12px !important;
 }
@@ -4372,7 +4416,7 @@ html[data-player-fullscreen="1"] .tv-topbar {
     border: 1px solid rgba(255, 255, 255, 0.07);
     border-radius: 16px;
     padding: 14px 18px;
-    margin-bottom: 28px;
+    margin: 0 28px 24px;
     display: flex;
     flex-direction: column;
     gap: 12px;
@@ -4470,7 +4514,8 @@ html[data-player-fullscreen="1"] .tv-topbar {
 .tv-shelves {
     display: flex;
     flex-direction: column;
-    gap: 30px;
+    gap: 26px;
+    padding: 0 28px;
 }
 
 .tv-shelf-header {
@@ -4508,12 +4553,12 @@ html[data-player-fullscreen="1"] .tv-topbar {
 }
 
 .tv-shelf-track .card {
-    flex: 0 0 185px;
+    flex: 0 0 calc(185px * var(--thumb-scale, 1));
     scroll-snap-align: start;
 }
 
 .tv-shelf-track .card.card--landscape {
-    flex: 0 0 300px;
+    flex: 0 0 calc(300px * var(--thumb-scale, 1));
 }
 
 .card.card--landscape .card-poster {
@@ -4521,7 +4566,7 @@ html[data-player-fullscreen="1"] .tv-topbar {
 }
 
 .cards-grid--landscape {
-    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)) !important;
+    grid-template-columns: repeat(auto-fill, minmax(calc(280px * var(--thumb-scale, 1)), 1fr)) !important;
 }
 
 .tv-empty-filter,
@@ -4642,22 +4687,71 @@ html[data-player-fullscreen="1"] .tv-topbar {
 
 /* ── Enhanced Watch Page & Card Focus on TV ─────────────────────────────── */
 html.android-tv .detail-hero {
-    border-radius: 20px;
-    margin: 0 36px 28px;
+    border-radius: 0;
+    margin: 0 0 20px;
     overflow: hidden;
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    border: none;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    min-height: calc(100vh - 56px);
+    display: flex;
+    align-items: flex-end;
+}
+
+html.android-tv .detail-content {
+    width: 100%;
+    padding: 24px 36px 26px;
+    gap: 28px;
+    align-items: flex-end;
+}
+
+html.android-tv .detail-poster {
+    width: 160px;
+}
+
+html.android-tv .detail-title {
+    font-size: 42px;
+    margin-bottom: 10px;
+}
+
+html.android-tv .genres {
+    margin-bottom: 10px;
+}
+
+html.android-tv .detail-meta {
+    margin-bottom: 10px;
+    gap: 12px;
+    font-size: 12.5px;
+}
+
+html.android-tv .detail-overview {
+    font-size: 13.5px;
+    line-height: 1.5;
+    margin-bottom: 14px;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+html.android-tv .detail-actions {
+    gap: 8px;
+}
+
+html.android-tv .detail-actions .btn {
+    padding: 9px 15px;
+    font-size: 13px;
 }
 
 html.android-tv .section {
-    padding-left: 36px;
-    padding-right: 36px;
+    padding-left: 28px;
+    padding-right: 28px;
 }
 
 html.android-tv .library-header,
 html.android-tv .library-section,
 html.android-tv .settings-page {
-    padding-left: 36px;
-    padding-right: 36px;
+    padding-left: 28px;
+    padding-right: 28px;
 }
 
 html.android-tv .gamepad-focused {
@@ -4677,6 +4771,7 @@ html.android-tv .card.gamepad-focused {
     justify-content: space-between;
     gap: 12px;
     margin-bottom: 18px;
+    padding: 0 28px;
 }
 
 .tv-filter-toggle-left {
@@ -4863,8 +4958,8 @@ html.android-tv .card.gamepad-focused {
 }
 
 .library-fav-poster {
-    width: 68px;
-    height: 100px;
+    width: calc(68px * var(--thumb-scale, 1));
+    height: calc(100px * var(--thumb-scale, 1));
     border-radius: 8px;
     overflow: hidden;
     background: var(--surface3);

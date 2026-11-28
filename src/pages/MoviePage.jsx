@@ -58,6 +58,7 @@ import {
 import { usePlayerResume } from "../utils/usePlayerResume";
 import DownloadModal from "../components/DownloadModal";
 import TrailerModal from "../components/TrailerModal";
+import AudioPrefButton from "../components/AudioPrefButton";
 import BlockedStatsModal from "../components/BlockedStatsModal";
 import { useBlockedStats } from "../utils/useBlockedStats";
 import MediaCard from "../components/MediaCard";
@@ -87,6 +88,11 @@ import { setPlayerGamepadActive } from "../utils/gamepadPlayerState";
 import HiAnimeLoader from "../components/HiAnimeLoader";
 import EmbedWebview from "../components/EmbedWebview";
 import { loadTvPrefs } from "../utils/tvPrefs";
+import {
+  ensureInitialFocus,
+  getGamepadFocus,
+  clearGamepadFocus,
+} from "../utils/gamepadSpatialNav";
 import {
   isAndroidApp,
   isAndroidMobile,
@@ -301,6 +307,18 @@ export default function MoviePage({
     progressViaFrames,
     lastKnownTimeRef,
   });
+
+  useEffect(() => {
+    if (!isAndroidTv() || playing || showCast || showTrailer || showBlockedModal || showDownload) return;
+    const t = setTimeout(() => {
+      const cur = getGamepadFocus();
+      if (!cur || cur.closest(".tv-topbar")) {
+        clearGamepadFocus();
+        ensureInitialFocus();
+      }
+    }, 80);
+    return () => clearTimeout(t);
+  }, [details, trailerKey, playing, showCast, showTrailer, showBlockedModal, showDownload]);
 
   useEffect(() => {
     let mounted = true;
@@ -759,7 +777,6 @@ export default function MoviePage({
   const stopPlayback = useCallback(() => {
     flushMovieProgress();
     setPlayerFullscreen(false);
-    setPlayerFullscreen(false);
     document.documentElement.removeAttribute("data-player-fullscreen");
     setPlaying(false);
     try {
@@ -767,6 +784,10 @@ export default function MoviePage({
       if (document.fullscreenElement) document.exitFullscreen?.();
       window.electron?.playerStopped?.();
     } catch {}
+    if (isAndroidTv()) {
+      clearGamepadFocus();
+      setTimeout(() => ensureInitialFocus(), 100);
+    }
   }, [flushMovieProgress]);
 
   const handlePlay = useCallback(
@@ -1064,6 +1085,7 @@ export default function MoviePage({
               >
                 <CastIcon /> Cast
               </button>
+              <AudioPrefButton />
               <button className="btn btn-secondary" onClick={onSave}>
                 {isSaved ? <BookmarkFillIcon /> : <BookmarkIcon />}
                 {isSaved ? "Saved" : "Save"}

@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import MediaCard from "./MediaCard";
 import {
   PlayIcon,
@@ -21,6 +21,11 @@ import {
   loadTvPrefs,
   saveTvPrefs,
 } from "../utils/tvPrefs";
+import {
+  ensureInitialFocus,
+  getGamepadFocus,
+  clearGamepadFocus,
+} from "../utils/gamepadSpatialNav";
 
 const CATEGORIES = [
   { id: "all", label: "All" },
@@ -40,8 +45,10 @@ const GENRES = [
   { id: "14", label: "Fantasy", tvId: "10765" },
   { id: "27", label: "Horror" },
   { id: "9648", label: "Mystery" },
+  { id: "10749", label: "Romance" },
   { id: "878", label: "Sci-Fi", tvId: "10765" },
   { id: "53", label: "Thriller" },
+  { id: "cc", label: "CC" },
 ];
 
 const SORTS = [
@@ -94,6 +101,12 @@ export default function TvHomeView({
   const [langTopRated, setLangTopRated] = useState(null);
   const [discoverItems, setDiscoverItems] = useState([]);
   const [discoverLoading, setDiscoverLoading] = useState(false);
+  const [discoverLoadingMore, setDiscoverLoadingMore] = useState(false);
+  const [discoverPage, setDiscoverPage] = useState(1);
+  const [discoverHasMore, setDiscoverHasMore] = useState(false);
+  const [discoverTotalResults, setDiscoverTotalResults] = useState(0);
+  const discoverSentinelRef = useRef(null);
+  const discoverGenRef = useRef(0);
 
   useEffect(() => {
     const handler = (e) => setPrefs(e.detail || loadTvPrefs());
@@ -197,6 +210,18 @@ export default function TvHomeView({
 
   const activeHero =
     heroSlides[heroIdx % Math.max(1, heroSlides.length)] || effectiveMovies[0];
+
+  useEffect(() => {
+    if (loading || offline || !activeHero) return;
+    const t = setTimeout(() => {
+      const cur = getGamepadFocus();
+      if (!cur || cur.closest(".tv-topbar")) {
+        clearGamepadFocus();
+        ensureInitialFocus();
+      }
+    }, 80);
+    return () => clearTimeout(t);
+  }, [loading, offline, !!activeHero]);
 
   // Fetch Anime Spotlight shelf
   useEffect(() => {
@@ -305,112 +330,215 @@ export default function TvHomeView({
     prefs.sortBy !== "popularity.desc" ||
     prefs.minRating > 0;
 
+  const fetchDiscoverPage = useCallback(
+    async (pageNum) => {
+      const genreObj = GENRES.find((g) => g.id === prefs.genreId);
+      const isCc = prefs.genreId === "cc";
+      const sortObj = SORTS.find((s) => s.id === prefs.sortBy) || SORTS[0];
+      const minVotes = isCc
+        ? prefs.sortBy === "vote_average.desc"
+          ? 50
+          : 10
+        : prefs.sortBy === "vote_average.desc"
+          ? 150
+          : 25;
+      const ratingParam =
+        prefs.minRating > 0 ? `&vote_average.gte=${prefs.minRating}` : "";
+      // TMDB keywords: 281741=nudity, 256466=erotic, 298666=erotic romance, 155477=softcore
+      const ccKeywords = "281741|256466|298666|155477";
+
+      const buildMovieQueries = () => {
+        const lang =
+          prefs.category === "anime"
+            ? "&with_original_language=ja"
+            : langQueryParam;
+        if (isCc) {
+          const animeGenre = prefs.category === "anime" ? "&with_genres=16" : "";
+          return [
+            `/discover/movie?include_adult=true&certification_country=US&certification=NC-17&sort_by=${sortObj.id}&vote_count.gte=${minVotes}${ratingParam}${animeGenre}${lang}&page=${pageNum}`,
+            `/discover/movie?include_adult=true&with_keywords=${ccKeywords}&sort_by=${sortObj.id}&vote_count.gte=${minVotes}${ratingParam}${animeGenre}${lang}&page=${pageNum}`,
+          ];
+        }
+        const g =
+          prefs.category === "anime"
+            ? genreObj && genreObj.id !== "all" && genreObj.id !== "16"
+              ? `16,${genreObj.id}`
+              : "16"
+            : genreObj && genreObj.id !== "all"
+              ? genreObj.id
+              : "";
+        const gParam = g ? `&with_genres=${g}` : "";
+        return [
+          `/discover/movie?sort_by=${sortObj.id}&vote_count.gte=${minVotes}${ratingParam}${gParam}${lang}&page=${pageNum}`,
+        ];
+      };
+
+      const buildTvQuery = () => {
+        const gId = genreObj ? genreObj.tvId || genreObj.id : "all";
+        const lang =
+          prefs.category === "anime"
+            ? "&with_original_language=ja"
+            : langQueryParam;
+        const tvSort = sortObj.tvSort || sortObj.id;
+        if (isCc) {
+          const animeGenre = prefs.category === "anime" ? "&with_genres=16" : "";
+          return `/discover/tv?include_adult=true&with_keywords=${ccKeywords}&sort_by=${tvSort}&vote_count.gte=${minVotes}${ratingParam}${animeGenre}${lang}&page=${pageNum}`;
+        }
+        const g =
+          prefs.category === "anime"
+            ? gId !== "all" && gId !== "16"
+              ? `16,${gId}`
+              : "16"
+            : gId !== "all"
+              ? gId
+              : "";
+        const gParam = g ? `&with_genres=${g}` : "";
+        return `/discover/tv?sort_by=${tvSort}&vote_count.gte=${minVotes}${ratingParam}${gParam}${lang}&page=${pageNum}`;
+      };
+
+      const movieReqs = () =>
+        buildMovieQueries().map((q) =>
+          tmdbFetch(q, apiKey).then((d) => ({
+            items: (d.results || []).map((i) => ({ ...i, media_type: "movie" })),
+            totalPages: Math.min(d.total_pages || 1, 500),
+            totalResults: d.total_results || 0,
+          })),
+        );
+      const tvReq = () =>
+        tmdbFetch(buildTvQuery(), apiKey).then((d) => ({
+          items: (d.results || []).map((i) => ({ ...i, media_type: "tv" })),
+          totalPages: Math.min(d.total_pages || 1, 500),
+          totalResults: d.total_results || 0,
+        }));
+
+      const reqs =
+        prefs.category === "movie"
+          ? movieReqs()
+          : prefs.category === "tv"
+            ? [tvReq()]
+            : [...movieReqs(), tvReq()];
+
+      const pages = await Promise.all(reqs);
+      const arrays = pages.map((p) => p.items);
+      const merged = [];
+      const seen = new Set();
+      const max = Math.max(...arrays.map((a) => a.length), 0);
+      for (let i = 0; i < max; i++) {
+        for (const arr of arrays) {
+          const item = arr[i];
+          if (!item) continue;
+          const k = `${item.media_type}_${item.id}`;
+          if (seen.has(k)) continue;
+          seen.add(k);
+          merged.push(item);
+        }
+      }
+      const hasMore = pages.some((p) => pageNum < p.totalPages);
+      const maxTotal = pages.reduce((acc, p) => Math.max(acc, p.totalResults), 0);
+      return {
+        items: merged.filter((item) => !itemRestricted(item)),
+        hasMore,
+        totalResults: maxTotal,
+      };
+    },
+    [
+      apiKey,
+      prefs.category,
+      prefs.genreId,
+      prefs.sortBy,
+      prefs.minRating,
+      langQueryParam,
+      itemRestricted,
+    ],
+  );
+
   // Live TMDB Discover query whenever filters are active (also honors preferredLanguages)
   useEffect(() => {
+    const gen = ++discoverGenRef.current;
     if (!apiKey || offline || !isFiltered) {
       setDiscoverItems([]);
+      setDiscoverPage(1);
+      setDiscoverHasMore(false);
+      setDiscoverTotalResults(0);
+      setDiscoverLoading(false);
+      setDiscoverLoadingMore(false);
       return;
     }
-    let cancelled = false;
     setDiscoverLoading(true);
+    setDiscoverLoadingMore(false);
+    setDiscoverPage(1);
 
-    const genreObj = GENRES.find((g) => g.id === prefs.genreId);
-    const sortObj = SORTS.find((s) => s.id === prefs.sortBy) || SORTS[0];
-    const minVotes = prefs.sortBy === "vote_average.desc" ? 150 : 25;
-    const ratingParam =
-      prefs.minRating > 0 ? `&vote_average.gte=${prefs.minRating}` : "";
-
-    const buildMovieQuery = () => {
-      const g =
-        prefs.category === "anime"
-          ? genreObj && genreObj.id !== "all" && genreObj.id !== "16"
-            ? `16,${genreObj.id}`
-            : "16"
-          : genreObj && genreObj.id !== "all"
-            ? genreObj.id
-            : "";
-      const lang =
-        prefs.category === "anime"
-          ? "&with_original_language=ja"
-          : langQueryParam;
-      const gParam = g ? `&with_genres=${g}` : "";
-      return `/discover/movie?sort_by=${sortObj.id}&vote_count.gte=${minVotes}${ratingParam}${gParam}${lang}&page=1`;
-    };
-
-    const buildTvQuery = () => {
-      const gId = genreObj ? genreObj.tvId || genreObj.id : "all";
-      const g =
-        prefs.category === "anime"
-          ? gId !== "all" && gId !== "16"
-            ? `16,${gId}`
-            : "16"
-          : gId !== "all"
-            ? gId
-            : "";
-      const lang =
-        prefs.category === "anime"
-          ? "&with_original_language=ja"
-          : langQueryParam;
-      const gParam = g ? `&with_genres=${g}` : "";
-      const tvSort = sortObj.tvSort || sortObj.id;
-      return `/discover/tv?sort_by=${tvSort}&vote_count.gte=${minVotes}${ratingParam}${gParam}${lang}&page=1`;
-    };
-
-    const reqs =
-      prefs.category === "movie"
-        ? [
-            tmdbFetch(buildMovieQuery(), apiKey).then((d) =>
-              (d.results || []).map((i) => ({ ...i, media_type: "movie" })),
-            ),
-          ]
-        : prefs.category === "tv"
-          ? [
-              tmdbFetch(buildTvQuery(), apiKey).then((d) =>
-                (d.results || []).map((i) => ({ ...i, media_type: "tv" })),
-              ),
-            ]
-          : [
-              tmdbFetch(buildMovieQuery(), apiKey).then((d) =>
-                (d.results || []).map((i) => ({ ...i, media_type: "movie" })),
-              ),
-              tmdbFetch(buildTvQuery(), apiKey).then((d) =>
-                (d.results || []).map((i) => ({ ...i, media_type: "tv" })),
-              ),
-            ];
-
-    Promise.all(reqs)
-      .then((arrays) => {
-        if (cancelled) return;
-        const merged = [];
-        const max = Math.max(...arrays.map((a) => a.length), 0);
-        for (let i = 0; i < max; i++) {
-          for (const arr of arrays) if (arr[i]) merged.push(arr[i]);
-        }
-        setDiscoverItems(
-          merged.filter((item) => !itemRestricted(item)).slice(0, 24),
-        );
+    fetchDiscoverPage(1)
+      .then((res) => {
+        if (discoverGenRef.current !== gen) return;
+        setDiscoverItems(res.items);
+        setDiscoverHasMore(res.hasMore);
+        setDiscoverTotalResults(res.totalResults);
       })
       .catch(() => {
-        if (!cancelled) setDiscoverItems([]);
+        if (discoverGenRef.current !== gen) return;
+        setDiscoverItems([]);
+        setDiscoverHasMore(false);
+        setDiscoverTotalResults(0);
       })
       .finally(() => {
-        if (!cancelled) setDiscoverLoading(false);
+        if (discoverGenRef.current === gen) setDiscoverLoading(false);
       });
+  }, [apiKey, offline, isFiltered, fetchDiscoverPage]);
 
-    return () => {
-      cancelled = true;
-    };
+  const loadMoreDiscover = useCallback(() => {
+    if (!apiKey || offline || !isFiltered || discoverLoading || discoverLoadingMore || !discoverHasMore) {
+      return;
+    }
+    const gen = discoverGenRef.current;
+    const nextPage = discoverPage + 1;
+    setDiscoverLoadingMore(true);
+    fetchDiscoverPage(nextPage)
+      .then((res) => {
+        if (discoverGenRef.current !== gen) return;
+        setDiscoverItems((prev) => {
+          const seen = new Set(prev.map((i) => `${i.media_type}_${i.id}`));
+          const added = res.items.filter((i) => {
+            const k = `${i.media_type}_${i.id}`;
+            if (seen.has(k)) return false;
+            seen.add(k);
+            return true;
+          });
+          return added.length > 0 ? [...prev, ...added] : prev;
+        });
+        setDiscoverPage(nextPage);
+        setDiscoverHasMore(res.hasMore);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (discoverGenRef.current === gen) setDiscoverLoadingMore(false);
+      });
   }, [
     apiKey,
     offline,
     isFiltered,
-    prefs.category,
-    prefs.genreId,
-    prefs.sortBy,
-    prefs.minRating,
-    langQueryParam,
-    itemRestricted,
+    discoverLoading,
+    discoverLoadingMore,
+    discoverHasMore,
+    discoverPage,
+    fetchDiscoverPage,
   ]);
+
+  useEffect(() => {
+    if (!isFiltered || !discoverHasMore || discoverLoading) return;
+    const el = discoverSentinelRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const obs = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          loadMoreDiscover();
+        }
+      },
+      { rootMargin: "320px" },
+    );
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [isFiltered, discoverHasMore, discoverLoading, loadMoreDiscover]);
 
   const isLandscape = prefs.cardStyle === "landscape";
 
@@ -748,7 +876,9 @@ export default function TvHomeView({
             </h2>
             {!discoverLoading && (
               <span className="tv-shelf-count">
-                {discoverItems.length} titles
+                {discoverTotalResults > discoverItems.length
+                  ? `${discoverItems.length} of ${discoverTotalResults.toLocaleString()} titles`
+                  : `${discoverItems.length} titles`}
               </span>
             )}
           </div>
@@ -762,29 +892,50 @@ export default function TvHomeView({
               the minimum rating, or resetting filters.
             </div>
           ) : (
-            <div
-              className={`cards-grid${isLandscape ? " cards-grid--landscape" : ""}`}
-            >
-              {discoverItems.map((item) => {
-                const type = item.media_type === "tv" ? "tv" : "movie";
-                const rk = `${type}_${item.id}`;
-                const rd = ratingsMap[rk] || {};
-                return (
-                  <MediaCard
-                    key={rk}
-                    item={item}
-                    landscape={isLandscape}
-                    onClick={() => onSelect(item)}
-                    progress={0}
-                    watched={watched}
-                    onMarkWatched={onMarkWatched}
-                    onMarkUnwatched={onMarkUnwatched}
-                    ageRating={rd.cert}
-                    restricted={rd.restricted}
-                  />
-                );
-              })}
-            </div>
+            <>
+              <div
+                className={`cards-grid${isLandscape ? " cards-grid--landscape" : ""}`}
+              >
+                {discoverItems.map((item) => {
+                  const type = item.media_type === "tv" ? "tv" : "movie";
+                  const rk = `${type}_${item.id}`;
+                  const rd = ratingsMap[rk] || {};
+                  return (
+                    <MediaCard
+                      key={rk}
+                      item={item}
+                      landscape={isLandscape}
+                      onClick={() => onSelect(item)}
+                      progress={0}
+                      watched={watched}
+                      onMarkWatched={onMarkWatched}
+                      onMarkUnwatched={onMarkUnwatched}
+                      ageRating={rd.cert}
+                      restricted={rd.restricted}
+                    />
+                  );
+                })}
+              </div>
+              {discoverHasMore && (
+                <div
+                  ref={discoverSentinelRef}
+                  style={{
+                    display: "flex",
+                    justifyContent: "center",
+                    padding: "20px 0 8px",
+                  }}
+                >
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    disabled={discoverLoadingMore}
+                    onClick={loadMoreDiscover}
+                  >
+                    {discoverLoadingMore ? "Loading more..." : "Load More Results"}
+                  </button>
+                </div>
+              )}
+            </>
           )}
         </section>
       ) : (

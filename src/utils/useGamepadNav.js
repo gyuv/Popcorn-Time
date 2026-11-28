@@ -76,7 +76,41 @@ export function useGamepadNav({ enabled, onBack, onOpenSearch }) {
       ensureInitialFocus();
       return confirmGamepadFocus();
     };
+    window.__tvOnDirection = (dir) => {
+      const active = document.activeElement;
+      const isText =
+        active &&
+        (active.tagName === "INPUT" || active.tagName === "TEXTAREA");
+      if (isText) {
+        if (
+          (dir === "left" || dir === "right") &&
+          active.value &&
+          active.value.length > 0
+        ) {
+          return false;
+        }
+        active.blur();
+      }
+      ensureInitialFocus();
+      return moveGamepadFocus(dir);
+    };
 
+    const syncTextFocus = () => {
+      const ae = document.activeElement;
+      const isText =
+        !!ae &&
+        (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA") &&
+        !ae.readOnly &&
+        !ae.disabled;
+      try {
+        window.AndroidBridge?.setTextInputFocused?.(isText);
+      } catch {}
+    };
+    document.addEventListener("focusin", syncTextFocus, true);
+    document.addEventListener("focusout", syncTextFocus, true);
+    syncTextFocus();
+
+    let lastKeyRepeatAt = 0;
     const onKeyDown = (e) => {
       const isFullscreenPlayer =
         document.documentElement.hasAttribute("data-player-fullscreen");
@@ -93,6 +127,21 @@ export function useGamepadNav({ enabled, onBack, onOpenSearch }) {
       const isTextInput =
         active &&
         (active.tagName === "INPUT" || active.tagName === "TEXTAREA");
+
+      if (
+        e.repeat &&
+        (e.key === "ArrowUp" ||
+          e.key === "ArrowDown" ||
+          e.key === "ArrowLeft" ||
+          e.key === "ArrowRight")
+      ) {
+        const now = performance.now();
+        if (now - lastKeyRepeatAt < 130) {
+          e.preventDefault();
+          return;
+        }
+        lastKeyRepeatAt = now;
+      }
 
       if (e.key === "ArrowUp" || e.key === "ArrowDown") {
         if (isTextInput) {
@@ -150,8 +199,14 @@ export function useGamepadNav({ enabled, onBack, onOpenSearch }) {
     window.addEventListener("keydown", onKeyDown, true);
     return () => {
       window.removeEventListener("keydown", onKeyDown, true);
+      document.removeEventListener("focusin", syncTextFocus, true);
+      document.removeEventListener("focusout", syncTextFocus, true);
+      try {
+        window.AndroidBridge?.setTextInputFocused?.(false);
+      } catch {}
       window.__handleTvBack = () => false;
       window.__tvOnEnter = () => false;
+      window.__tvOnDirection = () => false;
     };
   }, [enabled, isAndroid]);
 

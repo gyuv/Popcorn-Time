@@ -73,6 +73,8 @@ export const STORAGE_KEYS = {
   CUSTOM_THEME_VARS: "customThemeVars",
   FONT_SIZE: "fontSize",
   COMPACT_MODE: "compactMode",
+  THUMBNAIL_SCALE: "thumbnailScale",
+  PREFERRED_AUDIO_LANG: "preferredAudioLang",
   REDUCE_ANIMATIONS: "reduceAnimations",
   LIBRARY_SORT: "librarySort",
   FAVORITES: "favorites",

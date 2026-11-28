@@ -5,11 +5,16 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -23,12 +28,17 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.webkit.WebViewAssetLoader
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -40,6 +50,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var mainWebView: WebView
     private lateinit var playerWebView: WebView
     private lateinit var fullscreenContainer: FrameLayout
+    private lateinit var playerOsdView: TextView
+    private lateinit var playerHudBar: LinearLayout
+    private lateinit var hudResumeBtn: Button
+    private lateinit var hudButtons: List<Button>
+    private lateinit var playerCursorView: View
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
 
@@ -48,6 +63,516 @@ class MainActivity : AppCompatActivity() {
 
     private var playerVisible = false
     private var lastPlayerUrl = "about:blank"
+    @Volatile
+    private var textInputFocused = false
+    @Volatile
+    private var preferredAudioLang: String = "tamil"
+
+    private lateinit var trackMenuOverlay: LinearLayout
+    private lateinit var trackMenuScroll: ScrollView
+    private lateinit var trackMenuList: LinearLayout
+    private var trackMenuVisible = false
+    private val trackMenuButtons = mutableListOf<Button>()
+    private var trackMenuFocusIdx = 0
+
+    private var uiDpadInFlight = false
+    private var uiDpadSentAtMs = 0L
+    private var lastUiDpadDir = ""
+
+    private var cursorMode = false
+    private var hudBarVisible = false
+    private var hudFocusIdx = 0
+    private var cursorX = 0f
+    private var cursorY = 0f
+    private val hideOsdRunnable = Runnable {
+        if (!cursorMode) {
+            playerOsdView.visibility = View.GONE
+        }
+    }
+
+    private fun dp(v: Int): Int = TypedValue.applyDimension(
+        TypedValue.COMPLEX_UNIT_DIP,
+        v.toFloat(),
+        resources.displayMetrics
+    ).toInt()
+
+    private fun makeHudBtnBg(primary: Boolean): StateListDrawable {
+        val normal = GradientDrawable().apply {
+            cornerRadius = dp(10).toFloat()
+            setColor(if (primary) Color.parseColor("#E50914") else Color.parseColor("#2A2D3A"))
+            setStroke(dp(1), Color.parseColor("#44FFFFFF"))
+        }
+        val focused = GradientDrawable().apply {
+            cornerRadius = dp(10).toFloat()
+            setColor(if (primary) Color.parseColor("#FF1F2B") else Color.parseColor("#3E4357"))
+            setStroke(dp(3), Color.WHITE)
+        }
+        return StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused), focused)
+            addState(intArrayOf(android.R.attr.state_pressed), focused)
+            addState(intArrayOf(), normal)
+        }
+    }
+
+    private fun makeHudButton(label: String, primary: Boolean, onClick: () -> Unit): Button {
+        return Button(this).apply {
+            text = label
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            background = makeHudBtnBg(primary)
+            setPadding(dp(18), dp(10), dp(18), dp(10))
+            isFocusable = true
+            isFocusableInTouchMode = true
+            setOnClickListener { onClick() }
+        }
+    }
+
+    private fun showOsd(text: String, sticky: Boolean = false) {
+        mainHandler.removeCallbacks(hideOsdRunnable)
+        playerOsdView.text = text
+        playerOsdView.visibility = View.VISIBLE
+        playerOsdView.bringToFront()
+        if (!sticky) {
+            mainHandler.postDelayed(hideOsdRunnable, 1600)
+        }
+    }
+
+    private fun updateHudFocusVisuals() {
+        for (i in hudButtons.indices) {
+            val btn = hudButtons[i]
+            val isPrimary = (i == 0)
+            val isFocused = (i == hudFocusIdx)
+            btn.background = GradientDrawable().apply {
+                cornerRadius = dp(10).toFloat()
+                setColor(
+                    when {
+                        isPrimary && isFocused -> Color.parseColor("#FF1F2B")
+                        isPrimary -> Color.parseColor("#E50914")
+                        isFocused -> Color.parseColor("#3E4357")
+                        else -> Color.parseColor("#2A2D3A")
+                    }
+                )
+                setStroke(dp(if (isFocused) 3 else 1), if (isFocused) Color.WHITE else Color.parseColor("#44FFFFFF"))
+            }
+        }
+        hudButtons.getOrNull(hudFocusIdx)?.requestFocus()
+    }
+
+    private fun showPlayerHudBar() {
+        hudBarVisible = true
+        hudFocusIdx = 0
+        playerHudBar.visibility = View.VISIBLE
+        playerHudBar.bringToFront()
+        updateHudFocusVisuals()
+    }
+
+    private fun hidePlayerHudBar() {
+        hudBarVisible = false
+        playerHudBar.visibility = View.GONE
+        if (playerVisible) {
+            (customView ?: playerWebView).requestFocus()
+        }
+    }
+
+    private fun normalizeAudioPref(raw: String?): String {
+        return when (raw?.trim()?.lowercase()) {
+            "english", "en", "eng" -> "english"
+            else -> "tamil"
+        }
+    }
+
+    private fun enterCursorMode() {
+        hidePlayerHudBar()
+        hideTrackMenu()
+        cursorMode = true
+        val w = rootContainer.width.coerceAtLeast(1)
+        val h = rootContainer.height.coerceAtLeast(1)
+        cursorX = w * 0.5f
+        cursorY = h * 0.5f
+        updateCursorPosition()
+        playerCursorView.visibility = View.VISIBLE
+        playerCursorView.bringToFront()
+        playerWebView.evaluateJavascript(
+            "(function(){var p=document.getElementById('player');if(p){p.classList.remove('idle');p.classList.add('controls-visible');}if(!window.__ptCursorKeep){window.__ptCursorKeep=setInterval(function(){var p=document.getElementById('player');if(p){p.classList.remove('idle');p.classList.add('controls-visible');}},400);}})();",
+            null
+        )
+        dispatchCursorHover()
+        showOsd("Player Cursor · D-Pad: Move · OK: Click · Back: Exit", sticky = false)
+    }
+
+    private fun exitCursorMode() {
+        cursorMode = false
+        playerCursorView.visibility = View.GONE
+        playerWebView.evaluateJavascript(
+            "(function(){if(window.__ptCursorKeep){clearInterval(window.__ptCursorKeep);window.__ptCursorKeep=null;}})();",
+            null
+        )
+        mainHandler.removeCallbacks(hideOsdRunnable)
+        playerOsdView.visibility = View.GONE
+        if (playerVisible) {
+            (customView ?: playerWebView).requestFocus()
+        }
+    }
+
+    private fun hideTrackMenu() {
+        trackMenuVisible = false
+        trackMenuOverlay.visibility = View.GONE
+    }
+
+    private fun updateTrackMenuFocusVisuals() {
+        for (i in trackMenuButtons.indices) {
+            val btn = trackMenuButtons[i]
+            val focused = (i == trackMenuFocusIdx)
+            val isActiveTrack = btn.tag == true
+            btn.background = GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(
+                    when {
+                        focused -> Color.parseColor("#E50914")
+                        isActiveTrack -> Color.parseColor("#2A3042")
+                        else -> Color.parseColor("#1B1E29")
+                    }
+                )
+                setStroke(
+                    dp(if (focused) 2 else 1),
+                    if (focused) Color.WHITE else Color.parseColor("#33FFFFFF")
+                )
+            }
+        }
+        val focusedBtn = trackMenuButtons.getOrNull(trackMenuFocusIdx)
+        if (focusedBtn != null) {
+            focusedBtn.requestFocus()
+            trackMenuScroll.post {
+                val top = focusedBtn.top - dp(40)
+                trackMenuScroll.smoothScrollTo(0, top.coerceAtLeast(0))
+            }
+        }
+    }
+
+    private fun openTrackMenu() {
+        hidePlayerHudBar()
+        val js = """
+            (function(){
+              window.__ptTrackSnapshot = null;
+              function onMsg(ev){
+                var d = ev && ev.data;
+                if (d && d.type === 'vidrift:state') {
+                  window.__ptTrackSnapshot = {
+                    mode: 'vidrift',
+                    audio: String(d.audio != null ? d.audio : ''),
+                    audios: Array.isArray(d.audios) ? d.audios : [],
+                    subtitle: String(d.subtitle != null ? d.subtitle : 'off'),
+                    subtitles: Array.isArray(d.subtitles) ? d.subtitles : [],
+                    source: String(d.source != null ? d.source : ''),
+                    sources: Array.isArray(d.sources) ? d.sources : [],
+                    server: String(d.server != null ? d.server : ''),
+                    servers: Array.isArray(d.servers) ? d.servers : [],
+                    quality: String(d.quality != null ? d.quality : 'auto'),
+                    qualities: Array.isArray(d.qualities) ? d.qualities : []
+                  };
+                  window.removeEventListener('message', onMsg);
+                }
+              }
+              window.addEventListener('message', onMsg);
+              try { window.postMessage({ type: 'vidrift:get-state' }, '*'); } catch(e) {}
+              setTimeout(function(){ window.removeEventListener('message', onMsg); }, 450);
+              return true;
+            })();
+        """.trimIndent()
+        playerWebView.evaluateJavascript(js, null)
+        mainHandler.postDelayed({
+            if (!playerVisible) return@postDelayed
+            val readJs = """
+                (function(){
+                  if (window.__ptTrackSnapshot) return JSON.stringify(window.__ptTrackSnapshot);
+                  var v = $findVideoJs;
+                  var audios = [], activeAudio = '0';
+                  var subs = [{ value: 'off', label: 'Off' }], activeSub = 'off';
+                  if (v && v.audioTracks && v.audioTracks.length) {
+                    for (var i = 0; i < v.audioTracks.length; i++) {
+                      var at = v.audioTracks[i];
+                      if (at.enabled) activeAudio = String(i);
+                      audios.push({ value: String(i), label: at.label || at.language || ('Track ' + (i + 1)) });
+                    }
+                  }
+                  if (v && v.textTracks && v.textTracks.length) {
+                    for (var j = 0; j < v.textTracks.length; j++) {
+                      var tt = v.textTracks[j];
+                      if (tt.mode === 'showing') activeSub = String(j);
+                      subs.push({ value: String(j), label: tt.label || tt.language || ('Subtitle ' + (j + 1)) });
+                    }
+                  }
+                  return JSON.stringify({ mode: 'native', audio: activeAudio, audios: audios, subtitle: activeSub, subtitles: subs });
+                })();
+            """.trimIndent()
+            playerWebView.evaluateJavascript(readJs) { raw ->
+                renderTrackMenu(raw)
+            }
+        }, 420)
+    }
+
+    private fun renderTrackMenu(raw: String?) {
+        trackMenuList.removeAllViews()
+        trackMenuButtons.clear()
+        trackMenuFocusIdx = 0
+
+        val decoded = try {
+            val unquoted = if (raw != null && raw.startsWith("\"")) JSONObject("{\"v\":$raw}").getString("v") else (raw ?: "{}")
+            JSONObject(unquoted)
+        } catch (_: Exception) {
+            JSONObject()
+        }
+
+        val mode = decoded.optString("mode", "native")
+        val curAudio = decoded.optString("audio", "")
+        val audios = decoded.optJSONArray("audios") ?: JSONArray()
+        val curSub = decoded.optString("subtitle", "off")
+        val subs = decoded.optJSONArray("subtitles") ?: JSONArray()
+        val curSource = decoded.optString("source", "")
+        val sources = decoded.optJSONArray("sources") ?: JSONArray()
+        val curServer = decoded.optString("server", "")
+        val servers = decoded.optJSONArray("servers") ?: JSONArray()
+        val curQuality = decoded.optString("quality", "auto")
+        val qualities = decoded.optJSONArray("qualities") ?: JSONArray()
+
+        fun addSectionTitle(title: String) {
+            trackMenuList.addView(TextView(this).apply {
+                text = title
+                setTextColor(Color.parseColor("#9DA3B4"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setPadding(dp(4), dp(10), dp(4), dp(4))
+            })
+        }
+
+        fun addTrackBtn(label: String, active: Boolean, onPick: () -> Unit) {
+            val btn = Button(this).apply {
+                text = if (active) "✓  $label" else "    $label"
+                tag = active
+                isAllCaps = false
+                gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                setTextColor(Color.WHITE)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                setPadding(dp(14), dp(9), dp(14), dp(9))
+                isFocusable = true
+                isFocusableInTouchMode = true
+                setOnClickListener { onPick() }
+            }
+            val lp = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = dp(6)
+            }
+            trackMenuButtons.add(btn)
+            trackMenuList.addView(btn, lp)
+        }
+
+        addSectionTitle("AUDIO LANGUAGE")
+        if (audios.length() == 0) {
+            addSectionTitle("Single audio track on current server")
+        } else {
+            for (i in 0 until audios.length()) {
+                val obj = audios.optJSONObject(i) ?: continue
+                val valStr = obj.optString("value", i.toString())
+                val lbl = obj.optString("label", "Track ${i + 1}")
+                addTrackBtn(lbl, valStr == curAudio) {
+                    applyTrackSelection("audio", mode, valStr, lbl)
+                }
+            }
+        }
+
+        if (sources.length() > 1) {
+            addSectionTitle("SOURCES / DUB STREAMS")
+            for (i in 0 until sources.length()) {
+                val obj = sources.optJSONObject(i) ?: continue
+                val valStr = obj.optString("value", i.toString())
+                val lbl = obj.optString("label", "Source ${i + 1}")
+                addTrackBtn(lbl, valStr == curSource) {
+                    applyTrackSelection("source", mode, valStr, lbl)
+                }
+            }
+        }
+
+        if (servers.length() > 1) {
+            addSectionTitle("SERVER / MIRROR (Try Orion for Tamil / English)")
+            for (i in 0 until servers.length()) {
+                val obj = servers.optJSONObject(i) ?: continue
+                val valStr = obj.optString("value", "")
+                if (valStr.isBlank()) continue
+                val state = obj.optString("state", "")
+                val rawLbl = obj.optString("label", valStr)
+                val lbl = if (state.isNotBlank()) "$rawLbl ($state)" else rawLbl
+                addTrackBtn(lbl, valStr == curServer) {
+                    applyTrackSelection("server", mode, valStr, rawLbl)
+                }
+            }
+        }
+
+        addSectionTitle("SUBTITLES")
+        if (subs.length() == 0) {
+            addSectionTitle("No subtitle tracks detected")
+        } else {
+            for (i in 0 until subs.length()) {
+                val obj = subs.optJSONObject(i) ?: continue
+                val valStr = obj.optString("value", "off")
+                val lbl = obj.optString("label", valStr)
+                addTrackBtn(lbl, valStr == curSub) {
+                    applyTrackSelection("subtitle", mode, valStr, lbl)
+                }
+            }
+        }
+
+        if (qualities.length() > 1) {
+            addSectionTitle("QUALITY")
+            for (i in 0 until qualities.length()) {
+                val obj = qualities.optJSONObject(i) ?: continue
+                val valStr = obj.optString("value", "auto")
+                val lbl = obj.optString("label", valStr)
+                addTrackBtn(lbl, valStr == curQuality) {
+                    applyTrackSelection("quality", mode, valStr, lbl)
+                }
+            }
+        }
+
+        addSectionTitle("MORE CONTROLS")
+        addTrackBtn("Open Player Cursor", false) {
+            hideTrackMenu()
+            enterCursorMode()
+        }
+        addTrackBtn("Close", false) {
+            hideTrackMenu()
+            evalVideoControl("if(v&&v.paused)v.play();")
+            (customView ?: playerWebView).requestFocus()
+        }
+
+        trackMenuVisible = true
+        trackMenuOverlay.visibility = View.VISIBLE
+        trackMenuOverlay.bringToFront()
+        updateTrackMenuFocusVisuals()
+    }
+
+    private fun applyTrackSelection(kind: String, mode: String, value: String, label: String) {
+        val qVal = JSONObject.quote(value)
+        val qLbl = JSONObject.quote(label)
+        val js = when (kind) {
+            "audio" -> """
+                (function(){
+                  window.__ptUserAudioPicked = true;
+                  var lbl = $qLbl;
+                  var cleanName = String(lbl || '').split(' · ')[0].trim();
+                  try {
+                    if (cleanName && !/^original$/i.test(cleanName)) {
+                      localStorage.setItem('vidrift:audio-lang', cleanName);
+                      localStorage.setItem('vidrift:orion:dub', cleanName);
+                    }
+                  } catch(e) {}
+                  if (${JSONObject.quote(mode)} === 'vidrift') {
+                    window.postMessage({ type: 'vidrift:set', audio: $qVal }, '*');
+                  } else {
+                    var v = $findVideoJs;
+                    var idx = parseInt($qVal, 10);
+                    if (v && v.audioTracks && isFinite(idx)) {
+                      for (var i = 0; i < v.audioTracks.length; i++) v.audioTracks[i].enabled = (i === idx);
+                    }
+                  }
+                })();
+            """.trimIndent()
+            "source" -> """
+                (function(){
+                  window.__ptUserAudioPicked = true;
+                  window.postMessage({ type: 'vidrift:set', source: $qVal }, '*');
+                })();
+            """.trimIndent()
+            "server" -> """
+                (function(){
+                  window.__ptUserServerPicked = true;
+                  window.postMessage({ type: 'vidrift:set', server: $qVal }, '*');
+                })();
+            """.trimIndent()
+            "quality" -> """
+                (function(){
+                  window.postMessage({ type: 'vidrift:set', quality: $qVal }, '*');
+                })();
+            """.trimIndent()
+            else -> """
+                (function(){
+                  if (${JSONObject.quote(mode)} === 'vidrift') {
+                    window.postMessage({ type: 'vidrift:set', subtitle: $qVal }, '*');
+                  } else {
+                    var v = $findVideoJs;
+                    var val = $qVal;
+                    if (v && v.textTracks) {
+                      for (var i = 0; i < v.textTracks.length; i++) {
+                        v.textTracks[i].mode = (val !== 'off' && String(i) === val) ? 'showing' : 'disabled';
+                      }
+                    }
+                  }
+                })();
+            """.trimIndent()
+        }
+        playerWebView.evaluateJavascript(js, null)
+        hideTrackMenu()
+        evalVideoControl("if(v&&v.paused)v.play();")
+        (customView ?: playerWebView).requestFocus()
+        val osdLabel = when (kind) {
+            "audio" -> "🔊 Audio: $label"
+            "source" -> "🎬 Source: $label"
+            "server" -> "🌐 Server: $label"
+            "quality" -> "📺 Quality: $label"
+            else -> "💬 Subtitles: $label"
+        }
+        showOsd(osdLabel)
+    }
+
+    private fun hideAllPlayerOverlays() {
+        cursorMode = false
+        hudBarVisible = false
+        trackMenuVisible = false
+        playerCursorView.visibility = View.GONE
+        playerHudBar.visibility = View.GONE
+        trackMenuOverlay.visibility = View.GONE
+        mainHandler.removeCallbacks(hideOsdRunnable)
+        playerOsdView.visibility = View.GONE
+    }
+
+    private fun updateCursorPosition() {
+        val half = dp(13).toFloat()
+        playerCursorView.translationX = cursorX - half
+        playerCursorView.translationY = cursorY - half
+    }
+
+    private fun dispatchCursorHover() {
+        val target: View = customView ?: playerWebView
+        val lx = (cursorX - target.left).coerceAtLeast(0f)
+        val ly = (cursorY - target.top).coerceAtLeast(0f)
+        val now = SystemClock.uptimeMillis()
+        val ev = MotionEvent.obtain(now, now, MotionEvent.ACTION_HOVER_MOVE, lx, ly, 0).apply {
+            source = InputDevice.SOURCE_MOUSE
+        }
+        target.dispatchGenericMotionEvent(ev)
+        ev.recycle()
+    }
+
+    private fun dispatchCursorClick() {
+        val target: View = customView ?: playerWebView
+        val lx = (cursorX - target.left).coerceAtLeast(0f)
+        val ly = (cursorY - target.top).coerceAtLeast(0f)
+        val downTime = SystemClock.uptimeMillis()
+        val down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, lx, ly, 0).apply {
+            source = InputDevice.SOURCE_TOUCHSCREEN
+        }
+        target.dispatchTouchEvent(down)
+        down.recycle()
+        mainHandler.postDelayed({
+            val upTime = SystemClock.uptimeMillis()
+            val up = MotionEvent.obtain(downTime, upTime, MotionEvent.ACTION_UP, lx, ly, 0).apply {
+                source = InputDevice.SOURCE_TOUCHSCREEN
+            }
+            target.dispatchTouchEvent(up)
+            up.recycle()
+        }, 45)
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -55,6 +580,10 @@ class MainActivity : AppCompatActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         hideSystemBars()
         AdBlocker.init(this)
+        preferredAudioLang = normalizeAudioPref(
+            getSharedPreferences("popcorntime_secure", Context.MODE_PRIVATE)
+                .getString("preferredAudioLang", "tamil")
+        )
 
         rootContainer = FrameLayout(this).apply {
             setBackgroundColor(Color.parseColor("#0A0A0A"))
@@ -172,6 +701,125 @@ class MainActivity : AppCompatActivity() {
             )
         )
 
+        playerOsdView = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setPadding(dp(18), dp(9), dp(18), dp(9))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(999).toFloat()
+                setColor(Color.parseColor("#DC0E1017"))
+                setStroke(dp(1), Color.parseColor("#44FFFFFF"))
+            }
+            visibility = View.GONE
+        }
+        rootContainer.addView(
+            playerOsdView,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            ).apply {
+                bottomMargin = dp(86)
+            }
+        )
+
+        hudResumeBtn = makeHudButton("▶ Resume", primary = true) {
+            hidePlayerHudBar()
+            evalVideoControl("if(v&&v.paused)v.play();")
+            showOsd("▶ Playing")
+        }
+        val hudAudioBtn = makeHudButton("Audio & Subtitles", primary = false) {
+            openTrackMenu()
+        }
+        val hudCursorBtn = makeHudButton("Cursor", primary = false) {
+            enterCursorMode()
+        }
+        val hudExitBtn = makeHudButton("Exit Player", primary = false) {
+            hideAllPlayerOverlays()
+            mainWebView.evaluateJavascript(
+                "(function(){ return !!(window.__handleTvBack && window.__handleTvBack()); })()",
+                null
+            )
+        }
+        hudButtons = listOf(hudResumeBtn, hudAudioBtn, hudCursorBtn, hudExitBtn)
+        playerHudBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(16).toFloat()
+                setColor(Color.parseColor("#EB0B0D14"))
+                setStroke(dp(1), Color.parseColor("#38FFFFFF"))
+            }
+            visibility = View.GONE
+            addView(hudResumeBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = dp(10)
+            })
+            addView(hudAudioBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = dp(10)
+            })
+            addView(hudCursorBtn, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = dp(10)
+            })
+            addView(hudExitBtn)
+        }
+        rootContainer.addView(
+            playerHudBar,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            ).apply {
+                bottomMargin = dp(28)
+            }
+        )
+
+        trackMenuList = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        trackMenuScroll = ScrollView(this).apply {
+            addView(trackMenuList, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        trackMenuOverlay = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(16), dp(18), dp(16))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(16).toFloat()
+                setColor(Color.parseColor("#F210131C"))
+                setStroke(dp(1), Color.parseColor("#44FFFFFF"))
+            }
+            visibility = View.GONE
+            addView(TextView(this@MainActivity).apply {
+                text = "Audio & Subtitles (D-Pad ↑↓ · OK: Select · Back: Close)"
+                setTextColor(Color.WHITE)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                setPadding(dp(2), 0, dp(2), dp(8))
+            })
+            addView(trackMenuScroll, LinearLayout.LayoutParams(dp(420), dp(310)))
+        }
+        rootContainer.addView(
+            trackMenuOverlay,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER
+            )
+        )
+
+        playerCursorView = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#E6FFFFFF"))
+                setStroke(dp(3), Color.parseColor("#E50914"))
+            }
+            elevation = dp(16).toFloat()
+            visibility = View.GONE
+        }
+        rootContainer.addView(
+            playerCursorView,
+            FrameLayout.LayoutParams(dp(26), dp(26))
+        )
+
         mainWebView.loadUrl("https://appassets.androidplatform.net/assets/www/index.html")
         mainWebView.requestFocus()
     }
@@ -221,13 +869,159 @@ class MainActivity : AppCompatActivity() {
             return AdBlocker.isBlocked(url)
         }
 
+        private fun injectAudioStorage(view: WebView?) {
+            val lang = normalizeAudioPref(preferredAudioLang)
+            val want = if (lang == "english") "English" else "Tamil"
+            val qWant = JSONObject.quote(want)
+            val js = """
+                (function(){
+                  if (!location || !location.protocol || !location.protocol.startsWith('http')) return;
+                  try {
+                    localStorage.setItem('vidrift:audio-lang', $qWant);
+                    localStorage.setItem('vidrift:orion:dub', $qWant);
+                    if (!window.__ptUserServerPicked) {
+                      localStorage.removeItem('vidrift:provider');
+                    }
+                  } catch(e) {}
+                })();
+            """.trimIndent()
+            view?.evaluateJavascript(js, null)
+        }
+
+        private fun injectPreferredAudio(view: WebView?) {
+            val lang = normalizeAudioPref(preferredAudioLang)
+            val primary = if (lang == "english") "English" else "Tamil"
+            val secondary = if (lang == "english") "Tamil" else "English"
+            val qPrimary = JSONObject.quote(primary)
+            val qSecondary = JSONObject.quote(secondary)
+            val js = """
+                (function(){
+                  var primary = $qPrimary;
+                  var secondary = $qSecondary;
+                  var priLow = primary.toLowerCase();
+                  var secLow = secondary.toLowerCase();
+                  try {
+                    localStorage.setItem('vidrift:audio-lang', primary);
+                    localStorage.setItem('vidrift:orion:dub', primary);
+                    if (!window.__ptUserServerPicked) {
+                      localStorage.removeItem('vidrift:provider');
+                    }
+                  } catch(e) {}
+                  if (window.__ptAudioWatcher) return;
+                  window.__ptAudioWatcher = true;
+                  var rxPri = priLow === 'tamil' ? /(\btamil\b|\bta\b|\btam\b)/i : /(\benglish\b|\ben\b|\beng\b)/i;
+                  var rxSec = secLow === 'tamil' ? /(\btamil\b|\bta\b|\btam\b)/i : /(\benglish\b|\ben\b|\beng\b)/i;
+                  var rxHindi = /(\bhindi\b|\bhi\b|\bhin\b)/i;
+                  function isOriginal(s) { return /^\s*original(\s|$|·)/i.test(String(s || '')); }
+                  function pickBestIndex(list, getter) {
+                    var i, lbl;
+                    for (i = 0; i < list.length; i++) {
+                      lbl = String(getter(list[i]) || '').toLowerCase();
+                      if (lbl.indexOf(priLow) >= 0 || rxPri.test(lbl)) return i;
+                    }
+                    for (i = 0; i < list.length; i++) {
+                      lbl = String(getter(list[i]) || '');
+                      if (isOriginal(lbl) && !rxHindi.test(lbl)) return i;
+                    }
+                    for (i = 0; i < list.length; i++) {
+                      lbl = String(getter(list[i]) || '').toLowerCase();
+                      if (lbl.indexOf(secLow) >= 0 || rxSec.test(lbl)) return i;
+                    }
+                    return -1;
+                  }
+                  var didNative = false;
+                  function checkNative() {
+                    if (window.__ptUserAudioPicked || didNative) return;
+                    var v = document.querySelector('video');
+                    if (!v || !v.audioTracks || v.audioTracks.length < 2) return;
+                    var list = v.audioTracks;
+                    var idx = pickBestIndex(list, function(t){ return (t.label || '') + ' ' + (t.language || ''); });
+                    if (idx >= 0) {
+                      didNative = true;
+                      if (!list[idx].enabled) {
+                        for (var j = 0; j < list.length; j++) list[j].enabled = (j === idx);
+                      }
+                    }
+                  }
+                  var lastSentVal = null;
+                  var lastSentSourceVal = null;
+                  function onMsg(ev) {
+                    if (window.__ptUserAudioPicked) return;
+                    var d = ev && ev.data;
+                    if (!d || d.type !== 'vidrift:state') return;
+                    var list = Array.isArray(d.audios) ? d.audios : [];
+                    if (list.length > 0) {
+                      var idx = pickBestIndex(list, function(a){
+                        return typeof a === 'string' ? a : (a && (a.label || a.name || a.lang || a.value));
+                      });
+                      if (idx >= 0) {
+                        var item = list[idx];
+                        var targetVal = (item && item.value != null) ? String(item.value) : String(idx);
+                        if (String(d.audio) !== targetVal && lastSentVal !== targetVal) {
+                          lastSentVal = targetVal;
+                          window.postMessage({ type: 'vidrift:set', audio: targetVal }, '*');
+                        }
+                        return;
+                      }
+                    }
+                    var sources = Array.isArray(d.sources) ? d.sources : [];
+                    if (sources.length > 1) {
+                      var sIdx = pickBestIndex(sources, function(s){
+                        return typeof s === 'string' ? s : (s && (s.label || s.name || s.value));
+                      });
+                      if (sIdx >= 0) {
+                        var sItem = sources[sIdx];
+                        var sVal = (sItem && sItem.value != null) ? String(sItem.value) : String(sIdx);
+                        if (String(d.source) !== sVal && lastSentSourceVal !== sVal) {
+                          lastSentSourceVal = sVal;
+                          window.postMessage({ type: 'vidrift:set', source: sVal }, '*');
+                        }
+                      }
+                    }
+                  }
+                  window.addEventListener('message', onMsg);
+                  checkNative();
+                  try { window.postMessage({ type: 'vidrift:get-state' }, '*'); } catch(e) {}
+                  var tries = 0;
+                  var timer = setInterval(function() {
+                    tries++;
+                    if (window.__ptUserAudioPicked || tries > 14) {
+                      window.removeEventListener('message', onMsg);
+                      clearInterval(timer);
+                      return;
+                    }
+                    checkNative();
+                    try { window.postMessage({ type: 'vidrift:get-state' }, '*'); } catch(e) {}
+                  }, 1200);
+                })();
+            """.trimIndent()
+            view?.evaluateJavascript(js, null)
+        }
+
         override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
             super.onPageStarted(view, url, favicon)
+        }
+
+        override fun onPageCommitVisible(view: WebView?, url: String?) {
+            super.onPageCommitVisible(view, url)
+            if (!url.isNullOrBlank() && url != "about:blank") {
+                injectAudioStorage(view)
+            }
         }
 
         override fun onPageFinished(view: WebView?, url: String?) {
             super.onPageFinished(view, url)
             if (!url.isNullOrBlank() && url != "about:blank") {
+                injectPreferredAudio(view)
+                val noBlurJs = """
+                    (function(){
+                      var s = document.getElementById('__pt_no_blur') || document.createElement('style');
+                      s.id = '__pt_no_blur';
+                      s.textContent = '.lb-menu,.panel,.ctrl-btn,.lb-btn,.top-actions .ctrl-btn{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;}.lb-menu,.panel{background:rgba(16,18,26,0.95)!important;}';
+                      (document.head || document.documentElement).appendChild(s);
+                    })();
+                """.trimIndent()
+                view?.evaluateJavascript(noBlurJs, null)
                 AdBlocker.siteTweakCssForUrl(url)?.let { css ->
                     val js = """
                         (function(){
@@ -265,8 +1059,27 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.action == KeyEvent.ACTION_DOWN) {
-            if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+        val isFullscreenPlayer = customView != null ||
+            (playerVisible && playerWebView.width >= (rootContainer.width * 0.9f) && playerWebView.height >= (rootContainer.height * 0.9f))
+        val inPlayerMode = customView != null || (playerVisible && (isFullscreenPlayer || playerWebView.hasFocus() || hudBarVisible || cursorMode))
+
+        if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                if (trackMenuVisible) {
+                    hideTrackMenu()
+                    evalVideoControl("if(v&&v.paused)v.play();")
+                    (customView ?: playerWebView).requestFocus()
+                    return true
+                }
+                if (cursorMode) {
+                    exitCursorMode()
+                    return true
+                }
+                if (hudBarVisible) {
+                    hidePlayerHudBar()
+                    evalVideoControl("if(v&&v.paused)v.play();")
+                    return true
+                }
                 if (customView != null) {
                     playerWebView.webChromeClient?.onHideCustomView()
                     mainWebView.evaluateJavascript(
@@ -282,43 +1095,216 @@ class MainActivity : AppCompatActivity() {
                         mainHandler.post { moveTaskToBack(true) }
                     }
                 }
-                return true
             }
+            return true
+        }
 
-            // Media / remote playback controls when player is active in fullscreen
-            val isFullscreenPlayer = customView != null ||
-                (playerVisible && playerWebView.width >= (rootContainer.width * 0.9f) && playerWebView.height >= (rootContainer.height * 0.9f))
-            if (isFullscreenPlayer || playerWebView.hasFocus()) {
+        if (inPlayerMode) {
+            if (trackMenuVisible) {
                 when (event.keyCode) {
-                    KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
-                    KeyEvent.KEYCODE_DPAD_CENTER,
-                    KeyEvent.KEYCODE_ENTER -> {
-                        evalVideoControl("if(v){if(v.paused)v.play();else v.pause();}")
-                        return true
-                    }
-                    KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> {
-                        evalVideoControl("if(v){v.currentTime=Math.max(0,v.currentTime-10);v._lastUserSeek=Date.now();v._lastUserSeekTo=v.currentTime;}")
-                        return true
-                    }
-                    KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
-                        evalVideoControl("if(v){v.currentTime=Math.min(v.duration||1e9,v.currentTime+10);v._lastUserSeek=Date.now();v._lastUserSeekTo=v.currentTime;}")
-                        return true
-                    }
                     KeyEvent.KEYCODE_DPAD_UP -> {
-                        evalVideoControl("if(v){v.muted=false;v.volume=Math.min(1,v.volume+0.1);}")
+                        if (event.action == KeyEvent.ACTION_DOWN && trackMenuButtons.isNotEmpty()) {
+                            trackMenuFocusIdx = (trackMenuFocusIdx - 1).coerceAtLeast(0)
+                            updateTrackMenuFocusVisuals()
+                        }
                         return true
                     }
                     KeyEvent.KEYCODE_DPAD_DOWN -> {
-                        evalVideoControl("if(v){v.muted=false;v.volume=Math.max(0,v.volume-0.1);}")
+                        if (event.action == KeyEvent.ACTION_DOWN && trackMenuButtons.isNotEmpty()) {
+                            trackMenuFocusIdx = (trackMenuFocusIdx + 1).coerceAtMost(trackMenuButtons.lastIndex)
+                            updateTrackMenuFocusVisuals()
+                        }
+                        return true
+                    }
+                    KeyEvent.KEYCODE_DPAD_CENTER,
+                    KeyEvent.KEYCODE_ENTER,
+                    KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                            trackMenuButtons.getOrNull(trackMenuFocusIdx)?.performClick()
+                        }
+                        return true
+                    }
+                    KeyEvent.KEYCODE_DPAD_LEFT,
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> return true
+                }
+            }
+
+            if (cursorMode) {
+                when (event.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_UP,
+                    KeyEvent.KEYCODE_DPAD_DOWN,
+                    KeyEvent.KEYCODE_DPAD_LEFT,
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        if (event.action == KeyEvent.ACTION_DOWN) {
+                            val step = (26f + (event.repeatCount.coerceAtMost(8) * 6f))
+                            val maxW = (rootContainer.width - 1).coerceAtLeast(1).toFloat()
+                            val maxH = (rootContainer.height - 1).coerceAtLeast(1).toFloat()
+                            when (event.keyCode) {
+                                KeyEvent.KEYCODE_DPAD_UP -> cursorY = (cursorY - step).coerceIn(0f, maxH)
+                                KeyEvent.KEYCODE_DPAD_DOWN -> cursorY = (cursorY + step).coerceIn(0f, maxH)
+                                KeyEvent.KEYCODE_DPAD_LEFT -> cursorX = (cursorX - step).coerceIn(0f, maxW)
+                                KeyEvent.KEYCODE_DPAD_RIGHT -> cursorX = (cursorX + step).coerceIn(0f, maxW)
+                            }
+                            updateCursorPosition()
+                            dispatchCursorHover()
+                        }
+                        return true
+                    }
+                    KeyEvent.KEYCODE_DPAD_CENTER,
+                    KeyEvent.KEYCODE_ENTER,
+                    KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                            dispatchCursorClick()
+                        }
                         return true
                     }
                 }
-            } else if (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER) {
-                mainWebView.evaluateJavascript("window.__tvOnEnter && window.__tvOnEnter()", null)
-                return true
+            }
+
+            if (hudBarVisible) {
+                when (event.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_LEFT -> {
+                        if (event.action == KeyEvent.ACTION_DOWN) {
+                            hudFocusIdx = (hudFocusIdx - 1).coerceAtLeast(0)
+                            updateHudFocusVisuals()
+                        }
+                        return true
+                    }
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        if (event.action == KeyEvent.ACTION_DOWN) {
+                            hudFocusIdx = (hudFocusIdx + 1).coerceAtMost(hudButtons.lastIndex)
+                            updateHudFocusVisuals()
+                        }
+                        return true
+                    }
+                    KeyEvent.KEYCODE_DPAD_CENTER,
+                    KeyEvent.KEYCODE_ENTER,
+                    KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                            hudButtons.getOrNull(hudFocusIdx)?.performClick()
+                        }
+                        return true
+                    }
+                    KeyEvent.KEYCODE_DPAD_UP,
+                    KeyEvent.KEYCODE_DPAD_DOWN -> {
+                        return true
+                    }
+                }
+            }
+
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_MENU,
+                KeyEvent.KEYCODE_INFO,
+                KeyEvent.KEYCODE_SETTINGS,
+                KeyEvent.KEYCODE_CAPTIONS -> {
+                    if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                        enterCursorMode()
+                    }
+                    return true
+                }
+                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+                KeyEvent.KEYCODE_MEDIA_PLAY,
+                KeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                    if (event.action == KeyEvent.ACTION_DOWN) {
+                        evalVideoControlWithResult("if(!v)return 'none';if(v.paused){v.play();return 'play';}else{v.pause();return 'pause';}") { res ->
+                            if (res.contains("play")) showOsd("▶ Playing")
+                            else if (res.contains("pause")) showOsd("⏸ Paused")
+                        }
+                    }
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_CENTER,
+                KeyEvent.KEYCODE_ENTER,
+                KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                    if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                        evalVideoControl("if(v && !v.paused)v.pause();")
+                        showPlayerHudBar()
+                    }
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> {
+                    if (event.action == KeyEvent.ACTION_DOWN) {
+                        evalVideoControl("if(v){v.currentTime=Math.max(0,v.currentTime-10);v._lastUserSeek=Date.now();v._lastUserSeekTo=v.currentTime;}")
+                        showOsd("⏪ -10s")
+                    }
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
+                    if (event.action == KeyEvent.ACTION_DOWN) {
+                        evalVideoControl("if(v){v.currentTime=Math.min(v.duration||1e9,v.currentTime+10);v._lastUserSeek=Date.now();v._lastUserSeekTo=v.currentTime;}")
+                        showOsd("⏩ +10s")
+                    }
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_UP -> {
+                    if (event.action == KeyEvent.ACTION_DOWN) {
+                        evalVideoControlWithResult("if(!v)return -1;v.muted=false;v.volume=Math.min(1,v.volume+0.1);return Math.round(v.volume*100);") { res ->
+                            val pct = res.toIntOrNull()
+                            if (pct != null && pct >= 0) showOsd("🔊 Volume $pct%")
+                        }
+                    }
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    if (event.action == KeyEvent.ACTION_DOWN) {
+                        evalVideoControlWithResult("if(!v)return -1;v.muted=false;v.volume=Math.max(0,v.volume-0.1);return Math.round(v.volume*100);") { res ->
+                            val pct = res.toIntOrNull()
+                            if (pct != null && pct >= 0) showOsd("🔉 Volume $pct%")
+                        }
+                    }
+                    return true
+                }
+            }
+        } else {
+            if (!mainWebView.hasFocus()) {
+                mainWebView.requestFocus()
+            }
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_UP -> {
+                    if (event.action == KeyEvent.ACTION_DOWN) dispatchUiDirection("up", event.repeatCount > 0)
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    if (event.action == KeyEvent.ACTION_DOWN) dispatchUiDirection("down", event.repeatCount > 0)
+                    return true
+                }
+            }
+            if (!textInputFocused) {
+                when (event.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_LEFT -> {
+                        if (event.action == KeyEvent.ACTION_DOWN) dispatchUiDirection("left", event.repeatCount > 0)
+                        return true
+                    }
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        if (event.action == KeyEvent.ACTION_DOWN) dispatchUiDirection("right", event.repeatCount > 0)
+                        return true
+                    }
+                    KeyEvent.KEYCODE_DPAD_CENTER,
+                    KeyEvent.KEYCODE_ENTER,
+                    KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                            mainWebView.evaluateJavascript("window.__tvOnEnter && window.__tvOnEnter()", null)
+                        }
+                        return true
+                    }
+                }
             }
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    private fun dispatchUiDirection(dir: String, isRepeat: Boolean) {
+        val now = SystemClock.uptimeMillis()
+        if (uiDpadInFlight && (now - uiDpadSentAtMs) < 250L) {
+            if (isRepeat || dir == lastUiDpadDir) return
+        }
+        if (isRepeat && (now - uiDpadSentAtMs) < 130L) return
+        uiDpadInFlight = true
+        uiDpadSentAtMs = now
+        lastUiDpadDir = dir
+        mainWebView.evaluateJavascript("window.__tvOnDirection && window.__tvOnDirection('$dir')") {
+            uiDpadInFlight = false
+        }
     }
 
     private val findVideoJs = """
@@ -375,6 +1361,7 @@ class MainActivity : AppCompatActivity() {
     private fun stopAndHidePlayer() {
         lastPlayerUrl = "about:blank"
         playerVisible = false
+        hideAllPlayerOverlays()
         if (customView != null) {
             try { playerWebView.webChromeClient?.onHideCustomView() } catch (_: Exception) {}
         }
@@ -389,6 +1376,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun evalVideoControl(js: String) {
         playerWebView.evaluateJavascript("(function(){try{var v=$findVideoJs;$js}catch(e){}})()", null)
+    }
+
+    private fun evalVideoControlWithResult(js: String, cb: (String) -> Unit) {
+        playerWebView.evaluateJavascript("(function(){try{var v=$findVideoJs;$js}catch(e){return '';}})()") { res ->
+            cb((res ?: "").trim('"'))
+        }
     }
 
     private fun emitToMain(channel: String, payloadJson: String) {
@@ -421,6 +1414,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun hideSystemBars() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
         WindowInsetsControllerCompat(window, window.decorView).apply {
             hide(WindowInsetsCompat.Type.systemBars())
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -440,6 +1438,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        hideSystemBars()
         try { mainWebView.onResume() } catch (_: Exception) {}
         if (playerVisible && lastPlayerUrl != "about:blank") {
             try { playerWebView.onResume() } catch (_: Exception) {}
@@ -586,6 +1585,18 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun setTextInputFocused(focused: Boolean) {
+            textInputFocused = focused
+        }
+
+        @JavascriptInterface
+        fun setPreferredAudioLang(lang: String) {
+            val normalized = normalizeAudioPref(lang)
+            preferredAudioLang = normalized
+            prefs.edit().putString("preferredAudioLang", normalized).apply()
+        }
+
+        @JavascriptInterface
         fun setPlayerBounds(x: Int, y: Int, w: Int, h: Int, visible: Boolean) {
             mainHandler.post {
                 playerVisible = visible && w > 10 && h > 10
@@ -598,10 +1609,19 @@ class MainActivity : AppCompatActivity() {
                     if (playerWebView.visibility != View.VISIBLE) {
                         playerWebView.visibility = View.VISIBLE
                     }
+                    if (w >= (rootContainer.width * 0.9f) && h >= (rootContainer.height * 0.9f)) {
+                        playerWebView.requestFocus()
+                    }
                 } else {
+                    hideAllPlayerOverlays()
+                    if (customView != null) {
+                        try { playerWebView.webChromeClient?.onHideCustomView() } catch (_: Exception) {}
+                    }
                     if (playerWebView.visibility != View.GONE) {
                         playerWebView.visibility = View.GONE
                     }
+                    playerWebView.clearFocus()
+                    mainWebView.requestFocus()
                 }
             }
         }

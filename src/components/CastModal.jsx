@@ -62,7 +62,7 @@ function PersonCard({ person }) {
     person.characterList?.join(", ") || person.jobList?.join(", ") || "";
 
   return (
-    <div className="cast-person">
+    <div className="cast-person" tabIndex={0}>
       {person.profile_path ? (
         <img
           src={imgUrl(person.profile_path, "w185")}
@@ -139,6 +139,7 @@ export default function CastModal({
           <span className="cast-modal-title">🎭 Cast &amp; Crew — {title}</span>
           <button
             className="cast-close-btn"
+            data-gamepad-close="1"
             onClick={onClose}
             aria-label="Close"
           >

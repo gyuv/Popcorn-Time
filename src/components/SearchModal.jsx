@@ -51,7 +51,7 @@ export default function SearchModal({ apiKey, onSelect, onClose, offline }) {
           setResults(
             (data.results || [])
               .filter((r) => r.media_type !== "person")
-              .slice(0, 12),
+              .slice(0, 20),
           );
         }
       } catch {}
@@ -111,7 +111,18 @@ export default function SearchModal({ apiKey, onSelect, onClose, offline }) {
 
   const handleKey = (e) => {
     if (e.key === "Escape") onClose();
-    if (e.key === "Enter" && query.trim()) addToHistory(query);
+    if (e.key === "Enter" && query.trim()) {
+      addToHistory(query);
+      if (isAndroidTv()) {
+        inputRef.current?.blur();
+        const first = document.querySelector(
+          ".search-results .search-result, .search-results .search-history-item",
+        );
+        if (first instanceof HTMLElement) {
+          setGamepadFocus(first);
+        }
+      }
+    }
   };
 
   const showHistory = !query && history.length > 0;
@@ -135,12 +146,17 @@ export default function SearchModal({ apiKey, onSelect, onClose, offline }) {
           {query ? (
             <button
               className="btn btn-ghost btn-icon"
+              data-gamepad-close="1"
               onClick={() => setQuery("")}
             >
               <CloseIcon />
             </button>
           ) : (
-            <button className="btn btn-ghost btn-icon" onClick={onClose}>
+            <button
+              className="btn btn-ghost btn-icon"
+              data-gamepad-close="1"
+              onClick={onClose}
+            >
               <CloseIcon />
             </button>
           )}
@@ -177,8 +193,9 @@ export default function SearchModal({ apiKey, onSelect, onClose, offline }) {
           {!loading &&
             results.map((r) => (
               <div
-                key={r.id}
+                key={`${r.media_type || "m"}_${r.id}`}
                 className="search-result"
+                tabIndex={0}
                 onClick={() => handleSelect(r)}
               >
                 <img
@@ -216,6 +233,7 @@ export default function SearchModal({ apiKey, onSelect, onClose, offline }) {
                 <div
                   key={term}
                   className="search-history-item"
+                  tabIndex={0}
                   onClick={() => handleHistoryClick(term)}
                 >
                   <span className="search-history-icon">

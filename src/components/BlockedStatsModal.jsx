@@ -30,6 +30,7 @@ export default function BlockedStatsModal({
           </div>
           <button
             className="blocked-modal-close"
+            data-gamepad-close="1"
             onClick={onClose}
             title="Close"
           >
@@ -50,7 +51,7 @@ export default function BlockedStatsModal({
             </div>
           ) : (
             sessionDomains.map(([domain, count]) => (
-              <div key={domain} className="blocked-modal-row">
+              <div key={domain} className="blocked-modal-row" tabIndex={0}>
                 <span className="blocked-modal-domain">{domain}</span>
                 <span className="blocked-modal-count">
                   {count.toLocaleString()}

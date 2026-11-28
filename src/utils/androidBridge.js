@@ -302,6 +302,11 @@
         document.documentElement.style.zoom = String(factor || 1);
       } catch {}
     },
+    setPreferredAudioLang: (lang) => {
+      try {
+        bridge.setPreferredAudioLang?.(String(lang || "auto"));
+      } catch {}
+    },
 
     // Auto-updater (APK support)
     detectUpdateFormat: async () => "apk",

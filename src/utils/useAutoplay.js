@@ -1,11 +1,18 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { storage, STORAGE_KEYS } from "./storage";
 
-const _todayForEpisodes = (() => {
+function parseAirDate(airDate) {
+  if (!airDate) return null;
+  const [y, m, d] = String(airDate).slice(0, 10).split("-").map(Number);
+  if (!y || !m || !d) return null;
+  return new Date(y, m - 1, d);
+}
+
+function startOfToday() {
   const d = new Date();
   d.setHours(0, 0, 0, 0);
   return d;
-})();
+}
 
 export function useAutoplay({ nextEp, playEpisode, restricted }) {
   const [autoplayCountdown, setAutoplayCountdown] = useState(null);
@@ -39,9 +46,8 @@ export function useAutoplay({ nextEp, playEpisode, restricted }) {
     const currentNextEp = nextEpRef.current;
     if (!currentNextEp) return;
 
-    const epUnreleased = currentNextEp.air_date
-      ? new Date(currentNextEp.air_date) > _todayForEpisodes
-      : false;
+    const parsedAir = parseAirDate(currentNextEp.air_date);
+    const epUnreleased = parsedAir ? parsedAir > startOfToday() : false;
     if (restricted || epUnreleased) return;
 
     const duration = storage.get(STORAGE_KEYS.AUTOPLAY_NEXT_DURATION) ?? 5;

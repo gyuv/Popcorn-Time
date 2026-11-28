@@ -182,7 +182,7 @@ const AndroidEmbedWebview = forwardRef(function AndroidEmbedWebview(
     const occludedByOverlay = inTrailer
       ? !!document.querySelector(".source-dropdown, .context-menu, .sidebar-context-menu")
       : !!document.querySelector(
-          ".modal-overlay, .source-dropdown, .context-menu, .sidebar-context-menu, .trailer-overlay, .tv-upnext-overlay",
+          ".modal-overlay, .source-dropdown, .context-menu, .sidebar-context-menu, .trailer-overlay, .tv-upnext-overlay, .cast-overlay, .blocked-modal-overlay",
         );
     const visible =
       !occludedByOverlay &&
@@ -264,11 +264,17 @@ const AndroidEmbedWebview = forwardRef(function AndroidEmbedWebview(
     const el = boxRef.current;
     const ro = el && window.ResizeObserver ? new ResizeObserver(syncBounds) : null;
     if (ro && el) ro.observe(el);
+    const mo =
+      typeof MutationObserver !== "undefined" && document.body
+        ? new MutationObserver(syncBounds)
+        : null;
+    if (mo) mo.observe(document.body, { childList: true, subtree: true });
     window.addEventListener("resize", syncBounds);
     window.addEventListener("scroll", syncBounds, true);
     const interval = setInterval(syncBounds, 250);
     return () => {
       if (ro) ro.disconnect();
+      if (mo) mo.disconnect();
       window.removeEventListener("resize", syncBounds);
       window.removeEventListener("scroll", syncBounds, true);
       clearInterval(interval);

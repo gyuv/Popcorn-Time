@@ -14,6 +14,7 @@ import { storage, secureStorage, STORAGE_KEYS } from "./utils/storage";
 import {
   applyAccentColor,
   applyTheme,
+  applyThumbnailScale,
   ACCENT_PRESETS,
 } from "./utils/appearance";
 import { collectBackupData } from "./utils/backup";
@@ -36,7 +37,11 @@ import TvPreferencesModal from "./components/TvPreferencesModal";
 import IosWebAppModal from "./components/IosWebAppModal";
 import { CheckIcon, FilmIcon } from "./components/Icons";
 import { loadTvPrefs, applyTvThemePreset } from "./utils/tvPrefs";
-import { ensureInitialFocus, dismissActiveOverlay } from "./utils/gamepadSpatialNav";
+import {
+  ensureInitialFocus,
+  dismissActiveOverlay,
+  clearGamepadFocus,
+} from "./utils/gamepadSpatialNav";
 import { useGamepadNav } from "./utils/useGamepadNav";
 import { isAndroidTv, isAndroidMobile } from "./utils/platform";
 
@@ -78,9 +83,21 @@ export default function App() {
 
   useEffect(() => {
     if (!isAndroidTv()) return;
-    const t = setTimeout(() => ensureInitialFocus(), 220);
+    document.querySelector(".main")?.scrollTo?.(0, 0);
+    clearGamepadFocus();
+    const t1 = setTimeout(() => ensureInitialFocus(), 120);
+    const t2 = setTimeout(() => ensureInitialFocus(), 400);
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+    };
+  }, [page, selected?.id]);
+
+  useEffect(() => {
+    if (!isAndroidTv()) return;
+    const t = setTimeout(() => ensureInitialFocus(), 120);
     return () => clearTimeout(t);
-  }, [page, selected, showSearch, showPrefs]);
+  }, [showSearch, showPrefs, showIosGuide]);
 
   // Navigation history stack for Ctrl+Z back navigation
   const [navStack, setNavStack] = useState([]);
@@ -658,6 +675,12 @@ export default function App() {
     // Compact mode
     const compact = !!storage.get(STORAGE_KEYS.COMPACT_MODE);
     document.body.classList.toggle("compact-mode", compact);
+    // Thumbnail custom scale
+    applyThumbnailScale(storage.get(STORAGE_KEYS.THUMBNAIL_SCALE) ?? 100);
+    // Sync preferred audio language with Android TV bridge (Tamil or English)
+    window.electron?.setPreferredAudioLang?.(
+      storage.get(STORAGE_KEYS.PREFERRED_AUDIO_LANG) || "tamil",
+    );
     // Reduce animations
     const noAnim = !!storage.get(STORAGE_KEYS.REDUCE_ANIMATIONS);
     document.body.classList.toggle("no-anim", noAnim);
@@ -1048,16 +1071,21 @@ export default function App() {
     [history],
   );
 
-  // Filter by progress/watched
-  const inProgress = useMemo(
-    () =>
-      historyWithKeys.filter((h) => {
-        if (watched[h._pk]) return false;
-        const pct = progress[h._pk];
-        return pct != null && pct > 2 && pct < 98;
-      }),
-    [historyWithKeys, progress, watched],
-  );
+  // Filter by progress/watched (deduplicated per movie/series, keeping the latest entry)
+  const inProgress = useMemo(() => {
+    const seen = new Set();
+    const out = [];
+    for (const h of historyWithKeys) {
+      if (watched[h._pk]) continue;
+      const pct = progress[h._pk];
+      if (pct == null || pct <= 2 || pct >= 98) continue;
+      const groupKey = `${h.media_type}_${h.id}`;
+      if (seen.has(groupKey)) continue;
+      seen.add(groupKey);
+      out.push(h);
+    }
+    return out;
+  }, [historyWithKeys, progress, watched]);
 
   // Memoized, avoids re-mapping on every download-progress event
   const savedList = useMemo(() => {

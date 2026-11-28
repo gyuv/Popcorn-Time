@@ -204,6 +204,7 @@ export default function TrailerModal({ trailerKey, title, onClose }) {
             </button>
             <button
               className="trailer-close-btn"
+              data-gamepad-close="1"
               onClick={onClose}
               title="Close"
             >

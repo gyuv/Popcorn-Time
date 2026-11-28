@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { CloseIcon, CheckIcon } from "./Icons";
+import { getPreferredAudioLang, setPreferredAudioLang } from "./AudioPrefButton";
 import { storage, STORAGE_KEYS } from "../utils/storage";
 import {
   TV_THEME_PRESETS,
@@ -8,6 +9,12 @@ import {
   saveTvPrefs,
   applyTvThemePreset,
 } from "../utils/tvPrefs";
+import {
+  applyThumbnailScale,
+  clampThumbnailScale,
+  THUMBNAIL_SCALE_MIN,
+  THUMBNAIL_SCALE_MAX,
+} from "../utils/appearance";
 
 const ROW_LABELS = [
   { id: "continue", label: "Continue Watching" },
@@ -31,6 +38,20 @@ export default function TvPreferencesModal({ onClose }) {
   const [introSkipMode, setIntroSkipMode] = useState(
     () => storage.get(STORAGE_KEYS.INTRO_SKIP_MODE) || "off",
   );
+  const [thumbScale, setThumbScale] = useState(() =>
+    clampThumbnailScale(storage.get(STORAGE_KEYS.THUMBNAIL_SCALE) ?? 100),
+  );
+  const [audioPref, setAudioPref] = useState(getPreferredAudioLang);
+
+  const updateAudioPref = (lang) => {
+    setAudioPref(setPreferredAudioLang(lang));
+  };
+
+  const updateThumbScale = (val) => {
+    const next = applyThumbnailScale(val);
+    setThumbScale(next);
+    storage.set(STORAGE_KEYS.THUMBNAIL_SCALE, next);
+  };
 
   const toggleAutoplayEnabled = () => {
     const next = !autoplayEnabled;
@@ -145,6 +166,39 @@ export default function TvPreferencesModal({ onClose }) {
             </div>
           </div>
 
+          {/* Thumbnail Size (All Pages) */}
+          <div className="tv-prefs-section">
+            <div className="tv-prefs-label">
+              Thumbnail Size (Home &amp; All Pages) — {thumbScale}%
+            </div>
+            <div className="tv-prefs-row">
+              {[75, 85, 100, 125, 150].map((pct) => (
+                <button
+                  key={pct}
+                  className={`tv-pref-chip${thumbScale === pct ? " tv-pref-chip--active" : ""}`}
+                  onClick={() => updateThumbScale(pct)}
+                >
+                  {thumbScale === pct && <CheckIcon size={13} />}
+                  <span>{pct === 100 ? "100% (Default)" : `${pct}%`}</span>
+                </button>
+              ))}
+              <button
+                className="tv-pref-chip"
+                disabled={thumbScale <= THUMBNAIL_SCALE_MIN}
+                onClick={() => updateThumbScale(thumbScale - 10)}
+              >
+                −10%
+              </button>
+              <button
+                className="tv-pref-chip"
+                disabled={thumbScale >= THUMBNAIL_SCALE_MAX}
+                onClick={() => updateThumbScale(thumbScale + 10)}
+              >
+                +10%
+              </button>
+            </div>
+          </div>
+
           {/* Playback & Spotlight */}
           <div className="tv-prefs-section">
             <div className="tv-prefs-label">Playback & Spotlight</div>
@@ -191,6 +245,21 @@ export default function TvPreferencesModal({ onClose }) {
                 >
                   {introSkipMode === m.id && <CheckIcon size={13} />}
                   <span>{m.label}</span>
+                </button>
+              ))}
+            </div>
+            <div className="tv-prefs-row" style={{ marginTop: 6 }}>
+              {[
+                { id: "tamil", label: "Default Audio: Tamil" },
+                { id: "english", label: "Default Audio: English" },
+              ].map((a) => (
+                <button
+                  key={a.id}
+                  className={`tv-pref-chip${audioPref === a.id ? " tv-pref-chip--active" : ""}`}
+                  onClick={() => updateAudioPref(a.id)}
+                >
+                  {audioPref === a.id && <CheckIcon size={13} />}
+                  <span>{a.label}</span>
                 </button>
               ))}
             </div>

@@ -28,13 +28,26 @@ export const BTN = {
   HOME: 16,
 };
 
-const AXIS_DEADZONE = 0.45;
+const AXIS_DEADZONE = 0.55;
 const DIR_REPEAT_DELAY = 420; // ms a direction must be held before it repeats
 const DIR_REPEAT_RATE = 140; // ms between repeats while held
 
+function isRealStandardGamepad(p) {
+  if (!p || p.connected === false) return false;
+  // Ignore TV remotes, IR receivers, HDMI-CEC bridges, and Consumer Control
+  // HID devices that expose phantom/uncalibrated joystick axes on Android TV.
+  if (p.mapping !== "standard") return false;
+  if (!p.buttons || p.buttons.length < 12) return false;
+  const id = String(p.id || "");
+  if (/smartrc|consumer\s*control|remote|keypad|mediatek|mtk|cec|\bir\b/i.test(id)) {
+    return false;
+  }
+  return true;
+}
+
 function readFirstPad() {
   const pads = navigator.getGamepads ? navigator.getGamepads() : [];
-  for (const p of pads) if (p && p.connected !== false) return p;
+  for (const p of pads) if (isRealStandardGamepad(p)) return p;
   return null;
 }
 

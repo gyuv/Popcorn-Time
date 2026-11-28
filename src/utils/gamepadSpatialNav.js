@@ -19,8 +19,20 @@ const FOCUSABLE_SELECTOR = [
   ".season-btn",
   ".settings-nav-btn",
   ".cast-card",
+  ".cast-person",
+  ".blocked-modal-row",
+  ".library-fav-card",
+  ".history-row",
+  ".episode-check-item",
+  ".context-menu-item",
+  ".sidebar-context-menu-item",
   ".chip",
   ".tv-brand",
+  ".tv-nav-pill",
+  ".tv-chip",
+  ".tv-genre-pill",
+  ".tv-pager-btn",
+  ".tv-pref-chip",
   '[tabindex]:not([tabindex="-1"])',
   "input:not([disabled])",
   "select:not([disabled])",
@@ -32,38 +44,27 @@ const FOCUS_CLASS = "gamepad-focused";
 let currentEl = null;
 
 function isVisible(el) {
-  if (!el || !(el instanceof HTMLElement)) return false;
+  if (!el || !(el instanceof HTMLElement) || !el.isConnected) return false;
   if (el.closest("[data-gamepad-ignore]")) return false;
-  const style = getComputedStyle(el);
-  if (style.visibility === "hidden" || style.display === "none") return false;
-  if (el.offsetParent === null && style.position !== "fixed") return false;
   const rect = el.getBoundingClientRect();
   if (rect.width === 0 && rect.height === 0) return false;
   // Wide lookahead so vertical & horizontal TV scrolling reaches offscreen rows/cards.
-  return (
-    rect.bottom > -600 &&
-    rect.top < window.innerHeight + 800 &&
-    rect.right > -600 &&
-    rect.left < window.innerWidth + 800
-  );
-}
-
-const CLICKABLE_CURSORS = new Set(["pointer", "grab"]);
-
-function collectPointerRoots(root) {
-  const nodes = root.querySelectorAll(
-    "div, span, li, article, section, figure",
-  );
-  const out = [];
-  for (const el of nodes) {
-    if (!CLICKABLE_CURSORS.has(getComputedStyle(el).cursor)) continue;
-    const parent = el.parentElement;
-    if (parent && CLICKABLE_CURSORS.has(getComputedStyle(parent).cursor))
-      continue;
-    if (!isVisible(el)) continue;
-    out.push(el);
+  if (
+    rect.bottom <= -600 ||
+    rect.top >= window.innerHeight + 1600 ||
+    rect.right <= -600 ||
+    rect.left >= window.innerWidth + 1200
+  ) {
+    return false;
   }
-  return out;
+  // Fast path: elements with a non-null offsetParent are laid out and not display:none.
+  // Only pay getComputedStyle() when offsetParent is null (fixed/sticky/hidden check).
+  if (el.offsetParent === null) {
+    const style = getComputedStyle(el);
+    if (style.display === "none" || style.visibility === "hidden") return false;
+    if (style.position !== "fixed" && style.position !== "sticky") return false;
+  }
+  return true;
 }
 
 function isModalRoot(el) {
@@ -98,17 +99,9 @@ function getScopeRoot() {
 function getCandidates() {
   const root = getScopeRoot();
   const semantic = root.querySelectorAll(FOCUSABLE_SELECTOR);
-  const pointerRoots = collectPointerRoots(root);
-  const seen = new Set();
   const out = [];
   for (const el of semantic) {
-    if (!isVisible(el) || seen.has(el)) continue;
-    seen.add(el);
-    out.push(el);
-  }
-  for (const el of pointerRoots) {
-    if (seen.has(el)) continue;
-    seen.add(el);
+    if (!isVisible(el)) continue;
     out.push(el);
   }
   return out;
@@ -130,11 +123,16 @@ export function setGamepadFocus(el, { scroll = true } = {}) {
     }
   } catch {}
   if (scroll) {
-    currentEl.scrollIntoView?.({
-      block: "nearest",
-      inline: "nearest",
-      behavior: "smooth",
-    });
+    if (currentEl.closest(".tv-hero, .detail-hero")) {
+      const mainEl = currentEl.closest(".main") || document.querySelector(".main");
+      if (mainEl) mainEl.scrollTop = 0;
+    } else if (!currentEl.closest(".tv-topbar")) {
+      currentEl.scrollIntoView?.({
+        block: "nearest",
+        inline: "nearest",
+        behavior: "auto",
+      });
+    }
   }
 }
 
@@ -189,15 +187,28 @@ export function dismissActiveOverlay() {
   return false;
 }
 
-function pickInitial(candidates) {
+function pickInitial(candidates, scope = document) {
   if (candidates.length === 0) return null;
+  let pool = candidates;
+  if (scope === document) {
+    const contentOnly = candidates.filter(
+      (el) => !el.closest(".sidebar") && !el.closest(".tv-topbar"),
+    );
+    if (contentOnly.length > 0) pool = contentOnly;
+  }
   let best = null;
   let bestScore = Infinity;
-  for (const el of candidates) {
+  for (const el of pool) {
     const r = el.getBoundingClientRect();
     const isTopOrSide = !!(el.closest(".sidebar") || el.closest(".tv-topbar"));
     const isCloseBtn = el.hasAttribute("data-gamepad-close");
-    const penalty = (isTopOrSide ? 500 : 0) + (isCloseBtn ? 800 : 0);
+    const isPrimaryCta = el.matches(
+      ".detail-actions .btn-primary, .tv-cta-btn.btn-primary, .tv-upnext-play-btn",
+    );
+    const penalty =
+      (isTopOrSide ? 50000 : 0) +
+      (isCloseBtn ? 800 : 0) +
+      (isPrimaryCta ? -2000 : 0);
     const score = Math.max(0, r.top) * 2 + Math.max(0, r.left) + penalty;
     if (score < bestScore) {
       bestScore = score;
@@ -213,7 +224,7 @@ export function moveGamepadFocus(direction) {
 
   const from = getGamepadFocus();
   if (!from || !candidates.includes(from)) {
-    setGamepadFocus(pickInitial(candidates));
+    setGamepadFocus(pickInitial(candidates, getScopeRoot()));
     return true;
   }
 
@@ -317,9 +328,9 @@ export function moveGamepadFocus(direction) {
 
 export function ensureInitialFocus() {
   const cur = getGamepadFocus();
+  const scope = getScopeRoot();
   if (cur && isVisible(cur)) {
-    const scope = getScopeRoot();
     if (scope === document || scope.contains(cur)) return;
   }
-  setGamepadFocus(pickInitial(getCandidates()));
+  setGamepadFocus(pickInitial(getCandidates(), scope));
 }

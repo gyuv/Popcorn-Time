@@ -19,6 +19,10 @@ import {
   applyAccentColor,
   THEME_PRESETS,
   applyTheme,
+  applyThumbnailScale,
+  clampThumbnailScale,
+  THUMBNAIL_SCALE_MIN,
+  THUMBNAIL_SCALE_MAX,
   DEFAULT_CUSTOM_VARS,
 } from "../utils/appearance";
 import { SUBTITLE_LANGUAGES } from "../utils/subtitles";
@@ -1273,6 +1277,9 @@ function AppearanceSection() {
   const [compact, setCompact] = useState(
     () => !!storage.get(STORAGE_KEYS.COMPACT_MODE),
   );
+  const [thumbScale, setThumbScale] = useState(() =>
+    clampThumbnailScale(storage.get(STORAGE_KEYS.THUMBNAIL_SCALE) ?? 100),
+  );
   const [noAnim, setNoAnim] = useState(
     () => !!storage.get(STORAGE_KEYS.REDUCE_ANIMATIONS),
   );
@@ -1299,6 +1306,7 @@ function AppearanceSection() {
     customVars: storage.get(STORAGE_KEYS.CUSTOM_THEME_VARS) || {
       ...DEFAULT_CUSTOM_VARS,
     },
+    thumbScale: clampThumbnailScale(storage.get(STORAGE_KEYS.THUMBNAIL_SCALE) ?? 100),
   });
   const savedRef = useRef(false);
 
@@ -1306,9 +1314,10 @@ function AppearanceSection() {
   useEffect(() => {
     return () => {
       if (!savedRef.current) {
-        const { accent, theme, customVars } = committedRef.current;
+        const { accent, theme, customVars, thumbScale: prevThumb } = committedRef.current;
         applyAccentColor(accent);
         applyTheme(theme, theme === "custom" ? customVars : null);
+        applyThumbnailScale(prevThumb);
       }
     };
   }, []);
@@ -1334,6 +1343,8 @@ function AppearanceSection() {
     storage.set(STORAGE_KEYS.ACCENT_IN_PLAYER, accentInPlayer);
     storage.set(STORAGE_KEYS.FONT_SIZE, fontSize);
     storage.set(STORAGE_KEYS.COMPACT_MODE, compact ? 1 : 0);
+    const clampedThumb = applyThumbnailScale(thumbScale);
+    storage.set(STORAGE_KEYS.THUMBNAIL_SCALE, clampedThumb);
     storage.set(STORAGE_KEYS.REDUCE_ANIMATIONS, noAnim ? 1 : 0);
     storage.set(STORAGE_KEYS.GAMEPAD_ENABLED, gamepadEnabled);
     window.dispatchEvent(new CustomEvent("streambert:gamepad-settings-changed"));
@@ -1351,7 +1362,7 @@ function AppearanceSection() {
     document.body.classList.toggle("no-anim", noAnim);
     // Mark as saved so the cleanup effect doesn't revert
     savedRef.current = true;
-    committedRef.current = { accent, theme, customVars };
+    committedRef.current = { accent, theme, customVars, thumbScale: clampedThumb };
     // Notify App.jsx so playerSettings prop (accent + lang) is refreshed
     window.dispatchEvent(new CustomEvent("streambert:player-settings-changed"));
     setSaved(true);
@@ -1635,6 +1646,59 @@ function AppearanceSection() {
               {o.label}
             </button>
           ))}
+        </div>
+      </div>
+
+      {/* Thumbnail Size */}
+      <div style={{ marginBottom: 24 }}>
+        <div
+          style={{
+            fontSize: 13,
+            fontWeight: 600,
+            color: "var(--text2)",
+            marginBottom: 10,
+          }}
+        >
+          Thumbnail Size (Homepage &amp; All Pages) — {thumbScale}%
+        </div>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+          {[75, 85, 100, 125, 150].map((pct) => (
+            <button
+              key={pct}
+              onClick={() => {
+                const next = applyThumbnailScale(pct);
+                setThumbScale(next);
+              }}
+              className={
+                thumbScale === pct ? "btn btn-primary" : "btn btn-ghost"
+              }
+              style={{ padding: "7px 14px", fontSize: 13 }}
+            >
+              {pct === 100 ? "100% (Default)" : `${pct}%`}
+            </button>
+          ))}
+          <button
+            className="btn btn-ghost"
+            style={{ padding: "7px 14px", fontSize: 13 }}
+            disabled={thumbScale <= THUMBNAIL_SCALE_MIN}
+            onClick={() => {
+              const next = applyThumbnailScale(thumbScale - 10);
+              setThumbScale(next);
+            }}
+          >
+            −10%
+          </button>
+          <button
+            className="btn btn-ghost"
+            style={{ padding: "7px 14px", fontSize: 13 }}
+            disabled={thumbScale >= THUMBNAIL_SCALE_MAX}
+            onClick={() => {
+              const next = applyThumbnailScale(thumbScale + 10);
+              setThumbScale(next);
+            }}
+          >
+            +10%
+          </button>
         </div>
       </div>
 

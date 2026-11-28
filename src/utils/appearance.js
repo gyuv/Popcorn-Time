@@ -180,3 +180,19 @@ export function applyTheme(themeId, customVars = null) {
     root.style.setProperty(prop, value);
   }
 }
+
+export const DEFAULT_THUMBNAIL_SCALE = 100;
+export const THUMBNAIL_SCALE_MIN = 60;
+export const THUMBNAIL_SCALE_MAX = 180;
+
+export function clampThumbnailScale(val) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return DEFAULT_THUMBNAIL_SCALE;
+  return Math.max(THUMBNAIL_SCALE_MIN, Math.min(THUMBNAIL_SCALE_MAX, Math.round(n)));
+}
+
+export function applyThumbnailScale(pct) {
+  const clamped = clampThumbnailScale(pct);
+  document.documentElement.style.setProperty("--thumb-scale", String(clamped / 100));
+  return clamped;
+}

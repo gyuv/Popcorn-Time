@@ -60,13 +60,19 @@ import {
   HeartFillIcon,
   CalendarIcon,
 } from "../components/Icons";
+import AudioPrefButton from "../components/AudioPrefButton";
 import {
   readSavedResumeState,
   buildProgressQueryScript,
 } from "../utils/playerResume";
 import { usePlayerResume } from "../utils/usePlayerResume";
 import { formatAirCountdown } from "../utils/upcomingEpisodes";
-import { ensureInitialFocus } from "../utils/gamepadSpatialNav";
+import {
+  ensureInitialFocus,
+  setGamepadFocus,
+  clearGamepadFocus,
+  getGamepadFocus,
+} from "../utils/gamepadSpatialNav";
 import DownloadModal from "../components/DownloadModal";
 import TrailerModal from "../components/TrailerModal";
 import BlockedStatsModal from "../components/BlockedStatsModal";
@@ -228,21 +234,24 @@ function ContextMenu({
 // Expandable episode description
 function EpisodeDesc({ overview, episodeName }) {
   const [open, setOpen] = useState(false);
+  const isTv = isAndroidTv();
   if (!overview) return <div className="episode-desc" />;
 
   return (
     <>
       <div className="episode-desc-wrap">
         <div className="episode-desc">{overview}</div>
-        <button
-          className="episode-desc-toggle"
-          onClick={(e) => {
-            e.stopPropagation();
-            setOpen(true);
-          }}
-        >
-          More
-        </button>
+        {!isTv && (
+          <button
+            className="episode-desc-toggle"
+            onClick={(e) => {
+              e.stopPropagation();
+              setOpen(true);
+            }}
+          >
+            More
+          </button>
+        )}
       </div>
 
       {open && (
@@ -598,6 +607,18 @@ export default function TVPage({
   const lastKnownTimeRef = useRef(0);
   const durationRef = useRef(0); // tracked for AniSkip progress bar markers
   const seekBackCooldownRef = useRef(0);
+
+  useEffect(() => {
+    if (!isAndroidTv() || loading || playing || showCast || showTrailer || showBlockedModal || showDownload) return;
+    const t = setTimeout(() => {
+      const cur = getGamepadFocus();
+      if (!cur || cur.closest(".tv-topbar")) {
+        clearGamepadFocus();
+        ensureInitialFocus();
+      }
+    }, 80);
+    return () => clearTimeout(t);
+  }, [loading, details, playing, showCast, showTrailer, showBlockedModal, showDownload]);
 
   useEffect(() => {
     let mounted = true;
@@ -1426,7 +1447,7 @@ export default function TVPage({
     if (!aniSkipActive) setSkipPrompt(null);
     if (!playing || !currentProgressKey) return;
 
-    const TICK = aniSkipActive ? 1000 : 5000;
+    const TICK = aniSkipActive ? 1000 : 2000;
     let tickCount = 0;
     let interval = null;
 
@@ -1481,9 +1502,10 @@ export default function TVPage({
             }
           }
 
-          // ── Progress logic: every 5s regardless of tick rate ────────────
+          // ── Progress logic: every ~5s regardless of tick rate ───────────
           tickCount++;
-          if (aniSkipActive && tickCount % 5 !== 0 && !result?.ended) return;
+          const progressMod = aniSkipActive ? 5 : 2;
+          if (tickCount % progressMod !== 0 && !result?.ended) return;
 
           if (result && result.duration > 0) {
             durationRef.current = result.duration;
@@ -1699,6 +1721,10 @@ export default function TVPage({
       if (document.fullscreenElement) document.exitFullscreen?.();
       window.electron?.playerStopped?.();
     } catch {}
+    if (isAndroidTv()) {
+      clearGamepadFocus();
+      setTimeout(() => ensureInitialFocus(), 100);
+    }
   }, [flushEpisodeProgress]);
 
   const stopPlaybackRef = useRef(stopPlayback);
@@ -1828,9 +1854,12 @@ export default function TVPage({
     resetAutoplay,
   } = useAutoplay({ nextEp, playEpisode, restricted });
 
-  // When Up Next overlay appears, pause underlying player and focus Play Now for D-Pad
+  // When Up Next overlay appears, pause underlying player, hide native player overlay, and focus Play Now for D-Pad
   useEffect(() => {
     if (autoplayCountdown === null) return;
+    try {
+      window.AndroidBridge?.setPlayerBounds?.(0, 0, 0, 0, false);
+    } catch {}
     try {
       webviewRef.current
         ?.executeJavaScript(
@@ -1840,8 +1869,11 @@ export default function TVPage({
     } catch {}
     const t = setTimeout(() => {
       const btn = document.querySelector(".tv-upnext-play-btn");
-      if (btn) btn.focus?.();
-      ensureInitialFocus();
+      if (btn) {
+        setGamepadFocus(btn);
+      } else {
+        ensureInitialFocus();
+      }
     }, 80);
     return () => clearTimeout(t);
   }, [autoplayCountdown !== null]);
@@ -2101,6 +2133,7 @@ export default function TVPage({
                   >
                     <CastIcon /> Cast
                   </button>
+                  <AudioPrefButton />
                   <button className="btn btn-secondary" onClick={onSave}>
                     {isSaved ? <BookmarkFillIcon /> : <BookmarkIcon />}
                     {isSaved ? "Saved" : "Save"}
@@ -2316,7 +2349,7 @@ export default function TVPage({
                         display: "flex",
                         flexDirection: "column",
                         justifyContent: "center",
-                        padding: "44px",
+                        padding: "28px 36px",
                         boxSizing: "border-box",
                         textAlign: "left",
                       }}
