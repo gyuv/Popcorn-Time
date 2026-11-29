@@ -41,6 +41,8 @@ import {
   ensureInitialFocus,
   dismissActiveOverlay,
   clearGamepadFocus,
+  getGamepadFocus,
+  setGamepadFocus,
 } from "./utils/gamepadSpatialNav";
 import { useGamepadNav } from "./utils/useGamepadNav";
 import { isAndroidTv, isAndroidMobile } from "./utils/platform";
@@ -81,9 +83,66 @@ export default function App() {
     }
   }, []);
 
+  const pendingRestoreRef = useRef(null);
+  const homeReturnRef = useRef(null);
+
   useEffect(() => {
+    const mainEl = document.querySelector(".main");
+    const restore = pendingRestoreRef.current;
+    if (restore) {
+      pendingRestoreRef.current = null;
+      let t1;
+      let t2;
+      const raf = requestAnimationFrame(() => {
+        if (mainEl) {
+          mainEl.scrollTop = restore.scrollTop || 0;
+        }
+        if (restore.shelfId && typeof restore.trackScrollLeft === "number") {
+          const track = document.querySelector(
+            `[data-shelf-id="${restore.shelfId}"] .tv-shelf-track`,
+          );
+          if (track) track.scrollLeft = restore.trackScrollLeft;
+        }
+        if (!isAndroidTv()) return;
+        let target = null;
+        if (
+          restore.focusEl &&
+          restore.focusEl.isConnected &&
+          !restore.focusEl.closest('[aria-hidden="true"]')
+        ) {
+          target = restore.focusEl;
+        }
+        if (!target && restore.cardKey) {
+          if (restore.shelfId) {
+            target = document.querySelector(
+              `[data-shelf-id="${restore.shelfId}"] [data-card-key="${restore.cardKey}"]`,
+            );
+          }
+          if (!target) {
+            target = document.querySelector(
+              `.tv-home [data-card-key="${restore.cardKey}"], .main [data-card-key="${restore.cardKey}"]`,
+            );
+          }
+        }
+        if (target) {
+          setGamepadFocus(target, {
+            scroll: true,
+            block: target === restore.focusEl ? "nearest" : "center",
+            behavior: "smooth",
+          });
+        } else {
+          t1 = setTimeout(() => ensureInitialFocus(), 60);
+        }
+      });
+      return () => {
+        cancelAnimationFrame(raf);
+        clearTimeout(t1);
+        clearTimeout(t2);
+      };
+    }
+
+    mainEl?.scrollTo?.(0, 0);
     if (!isAndroidTv()) return;
-    document.querySelector(".main")?.scrollTo?.(0, 0);
     clearGamepadFocus();
     const t1 = setTimeout(() => ensureInitialFocus(), 120);
     const t2 = setTimeout(() => ensureInitialFocus(), 400);
@@ -712,6 +771,30 @@ export default function App() {
     navStackRef.current = navStack;
   }, [navStack]);
 
+  const captureViewState = useCallback((nextPage, nextData) => {
+    const mainEl = document.querySelector(".main");
+    const scrollTop = mainEl ? mainEl.scrollTop : 0;
+    const curFocus = getGamepadFocus();
+    const validFocus =
+      curFocus && !curFocus.closest('[class*="overlay"], .modal-overlay')
+        ? curFocus
+        : null;
+    const shelfEl = validFocus?.closest("[data-shelf-id]");
+    const trackEl = validFocus?.closest(".tv-shelf-track");
+    const cardKey =
+      validFocus?.getAttribute("data-card-key") ||
+      (nextData?.id
+        ? `${nextData.media_type === "tv" || nextPage === "tv" ? "tv" : "movie"}_${nextData.id}`
+        : null);
+    return {
+      scrollTop,
+      focusEl: validFocus,
+      cardKey,
+      shelfId: shelfEl?.getAttribute("data-shelf-id") || null,
+      trackScrollLeft: trackEl ? trackEl.scrollLeft : null,
+    };
+  }, []);
+
   const navigateBack = useCallback(() => {
     if (pageRef.current === "movie" || pageRef.current === "tv") {
       try {
@@ -723,6 +806,8 @@ export default function App() {
     const curStack = navStackRef.current;
     if (curStack.length > 0) {
       const last = curStack[curStack.length - 1];
+      pendingRestoreRef.current =
+        last.restore || (last.page === "home" ? homeReturnRef.current : null);
       setNavStack((prev) => prev.slice(0, -1));
       setPage(last.page);
       setSelected(last.selected);
@@ -732,6 +817,7 @@ export default function App() {
       return true;
     }
     if (pageRef.current !== "home") {
+      pendingRestoreRef.current = homeReturnRef.current;
       setPage("home");
       setSelected(null);
       return true;
@@ -739,26 +825,34 @@ export default function App() {
     return false;
   }, []);
 
-  const navigate = useCallback((pg, data = null) => {
-    if (pageRef.current === "movie" || pageRef.current === "tv") {
-      try {
-        document.documentElement.removeAttribute("data-player-fullscreen");
-        window.electron?.setFullscreen?.(false);
-        window.electron?.playerStopped?.();
-      } catch {}
-    }
-    setNavStack((prev) => [
-      ...prev,
-      { page: pageRef.current, selected: selectedRef.current },
-    ]);
-    setSelected(data);
-    setPage(pg);
-    setShowSearch(false);
-    // After navigating away, the previous page's component unmounts
-    if (typeof gc === "function") {
-      requestIdleCallback(() => gc(), { timeout: 2000 });
-    }
-  }, []);
+  const navigate = useCallback(
+    (pg, data = null) => {
+      if (pageRef.current === "movie" || pageRef.current === "tv") {
+        try {
+          document.documentElement.removeAttribute("data-player-fullscreen");
+          window.electron?.setFullscreen?.(false);
+          window.electron?.playerStopped?.();
+        } catch {}
+      }
+      const snap = captureViewState(pg, data);
+      if (pageRef.current === "home") {
+        homeReturnRef.current = snap;
+      }
+      pendingRestoreRef.current = null;
+      setNavStack((prev) => [
+        ...prev,
+        { page: pageRef.current, selected: selectedRef.current, restore: snap },
+      ]);
+      setSelected(data);
+      setPage(pg);
+      setShowSearch(false);
+      // After navigating away, the previous page's component unmounts
+      if (typeof gc === "function") {
+        requestIdleCallback(() => gc(), { timeout: 2000 });
+      }
+    },
+    [captureViewState],
+  );
 
   // ── Keyboard shortcuts ────────────────────────────────────────────────────
   useEffect(() => {
@@ -1199,7 +1293,10 @@ export default function App() {
               </div>
             }
           >
-            {page === "home" && (
+            <div
+              style={page === "home" ? undefined : { display: "none" }}
+              aria-hidden={page !== "home"}
+            >
               <HomePage
                 trending={trending}
                 trendingTV={trendingTV}
@@ -1220,7 +1317,7 @@ export default function App() {
                 onOpenPrefs={() => setShowPrefs(true)}
                 onOpenIosGuide={() => setShowIosGuide(true)}
               />
-            )}
+            </div>
             {page === "movie" && selected && (
               <MoviePage
                 item={selected}
@@ -1233,7 +1330,7 @@ export default function App() {
                 onHistory={addHistory}
                 progress={progress}
                 saveProgress={saveProgress}
-                onBack={() => navigate("home")}
+                onBack={navigateBack}
                 onSettings={(section) =>
                   navigate("settings", { section: section || null })
                 }
@@ -1258,7 +1355,7 @@ export default function App() {
                 onHistory={addHistory}
                 progress={progress}
                 saveProgress={saveProgress}
-                onBack={() => navigate("home")}
+                onBack={navigateBack}
                 onSettings={(section) =>
                   navigate("settings", { section: section || null })
                 }

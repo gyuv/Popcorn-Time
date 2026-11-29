@@ -6,6 +6,11 @@ import {
 } from "react";
 import { isAndroidApp, isElectronDesktop } from "../utils/platform";
 import { getPreferredAudioLang } from "./AudioPrefButton";
+import {
+  pickPreferredAudioIndex,
+  pickHighestQuality,
+  buildElectronEmbedInitScript,
+} from "../utils/playerPreferences";
 
 /**
  * Drop-in replacement for Electron's <webview> element across all platforms:
@@ -35,7 +40,7 @@ const EmbedWebview = forwardRef(function EmbedWebview(
 
   if (isElectronDesktop()) {
     return (
-      <webview
+      <ElectronEmbedWebview
         ref={ref}
         src={src}
         useragent={useragent}
@@ -60,6 +65,50 @@ const EmbedWebview = forwardRef(function EmbedWebview(
   );
 });
 
+const ElectronEmbedWebview = forwardRef(function ElectronEmbedWebview(
+  { src, useragent, partition, allowpopups, sandbox, style, className, tabIndex },
+  ref,
+) {
+  const localRef = useRef(null);
+  const assignRef = (node) => {
+    localRef.current = node;
+    if (typeof ref === "function") ref(node);
+    else if (ref) ref.current = node;
+  };
+
+  useEffect(() => {
+    const wv = localRef.current;
+    if (!wv || !src || src === "about:blank") return;
+    const inject = () => {
+      try {
+        wv.executeJavaScript(
+          buildElectronEmbedInitScript(getPreferredAudioLang()),
+        ).catch(() => {});
+      } catch {}
+    };
+    wv.addEventListener("dom-ready", inject);
+    wv.addEventListener("did-finish-load", inject);
+    return () => {
+      wv.removeEventListener("dom-ready", inject);
+      wv.removeEventListener("did-finish-load", inject);
+    };
+  }, [src]);
+
+  return (
+    <webview
+      ref={assignRef}
+      src={src}
+      useragent={useragent}
+      partition={partition}
+      allowpopups={allowpopups}
+      sandbox={sandbox}
+      style={style}
+      className={className}
+      tabIndex={tabIndex}
+    />
+  );
+});
+
 const WebEmbedIframe = forwardRef(function WebEmbedIframe(
   { src, style, className, tabIndex },
   ref,
@@ -72,8 +121,8 @@ const WebEmbedIframe = forwardRef(function WebEmbedIframe(
     currentSrcRef.current = src || "about:blank";
   }, [src]);
 
-  // Apply preferred audio language (Tamil or English) to cross-origin VidRift iframes
-  // on Website, iOS PWA, and Desktop without disturbing the player's UI settings.
+  // Apply preferred audio language (Tamil or English) & highest video quality
+  // (never Auto) to cross-origin VidRift iframes on Website & iOS PWA.
   useEffect(() => {
     const urlStr = src || "";
     if (!urlStr || urlStr === "about:blank") return;
@@ -85,70 +134,60 @@ const WebEmbedIframe = forwardRef(function WebEmbedIframe(
     if (!targetOrigin) return;
 
     const pref = getPreferredAudioLang();
-    const priLow = pref === "english" ? "english" : "tamil";
-    const secLow = pref === "english" ? "tamil" : "english";
-    const rxPri =
-      priLow === "tamil"
-        ? /(\btamil\b|\bta\b|\btam\b)/i
-        : /(\benglish\b|\ben\b|\beng\b)/i;
-    const rxSec =
-      secLow === "tamil"
-        ? /(\btamil\b|\bta\b|\btam\b)/i
-        : /(\benglish\b|\ben\b|\beng\b)/i;
-    const rxHindi = /(\bhindi\b|\bhi\b|\bhin\b)/i;
-    const isOrig = (s) => /^\s*original(\s|$|·)/i.test(String(s || ""));
-    const pickIdx = (list) => {
-      for (let i = 0; i < list.length; i++) {
-        const lbl = String(list[i]?.label || list[i]?.name || list[i] || "").toLowerCase();
-        if (lbl.includes(priLow) || rxPri.test(lbl)) return i;
-      }
-      for (let i = 0; i < list.length; i++) {
-        const lbl = String(list[i]?.label || list[i]?.name || list[i] || "");
-        if (isOrig(lbl) && !rxHindi.test(lbl)) return i;
-      }
-      for (let i = 0; i < list.length; i++) {
-        const lbl = String(list[i]?.label || list[i]?.name || list[i] || "").toLowerCase();
-        if (lbl.includes(secLow) || rxSec.test(lbl)) return i;
-      }
-      return -1;
-    };
-
-    let applied = false;
+    let appliedAudio = false;
     let lastAudioSent = null;
     let lastSourceSent = null;
+    let appliedQualityKey = null;
     const postCmd = (msg) => {
       try {
         iframeRef.current?.contentWindow?.postMessage(msg, targetOrigin);
       } catch {}
     };
     const onMsg = (ev) => {
-      if (applied) return;
       if (ev.origin !== targetOrigin) return;
       const d = ev.data;
       if (!d || d.type !== "vidrift:state") return;
-      const audios = Array.isArray(d.audios) ? d.audios : [];
-      if (audios.length > 0) {
-        const idx = pickIdx(audios);
-        if (idx >= 0) {
-          const val = audios[idx]?.value != null ? String(audios[idx].value) : String(idx);
-          if (String(d.audio) !== val && lastAudioSent !== val) {
-            lastAudioSent = val;
-            postCmd({ type: "vidrift:set", audio: val });
+
+      if (!appliedAudio) {
+        const audios = Array.isArray(d.audios) ? d.audios : [];
+        if (audios.length > 0) {
+          const idx = pickPreferredAudioIndex(audios, pref);
+          if (idx >= 0) {
+            const val = audios[idx]?.value != null ? String(audios[idx].value) : String(idx);
+            if (String(d.audio) !== val && lastAudioSent !== val) {
+              lastAudioSent = val;
+              postCmd({ type: "vidrift:set", audio: val });
+            }
+            appliedAudio = true;
           }
-          applied = true;
-          return;
+        } else {
+          const sources = Array.isArray(d.sources) ? d.sources : [];
+          if (sources.length > 1) {
+            const sIdx = pickPreferredAudioIndex(sources, pref);
+            if (sIdx >= 0) {
+              const sVal = sources[sIdx]?.value != null ? String(sources[sIdx].value) : String(sIdx);
+              if (String(d.source) !== sVal && lastSourceSent !== sVal) {
+                lastSourceSent = sVal;
+                postCmd({ type: "vidrift:set", source: sVal });
+              }
+              appliedAudio = true;
+            }
+          }
         }
       }
-      const sources = Array.isArray(d.sources) ? d.sources : [];
-      if (sources.length > 1) {
-        const sIdx = pickIdx(sources);
-        if (sIdx >= 0) {
-          const sVal = sources[sIdx]?.value != null ? String(sources[sIdx].value) : String(sIdx);
-          if (String(d.source) !== sVal && lastSourceSent !== sVal) {
-            lastSourceSent = sVal;
-            postCmd({ type: "vidrift:set", source: sVal });
+
+      const qualities = Array.isArray(d.qualities) ? d.qualities : [];
+      const bestQual = pickHighestQuality(qualities);
+      if (bestQual) {
+        const streamKey = `${d.server || ""}|${d.source || ""}|${qualities.length}`;
+        if (appliedQualityKey !== streamKey) {
+          appliedQualityKey = streamKey;
+          if (
+            String(d.quality || "").toLowerCase() !==
+            bestQual.value.toLowerCase()
+          ) {
+            postCmd({ type: "vidrift:set", quality: bestQual.value });
           }
-          applied = true;
         }
       }
     };
@@ -156,7 +195,7 @@ const WebEmbedIframe = forwardRef(function WebEmbedIframe(
     let tries = 0;
     const timer = setInterval(() => {
       tries++;
-      if (applied || tries > 15) {
+      if (tries > 18) {
         clearInterval(timer);
         return;
       }

@@ -492,6 +492,7 @@ class MainActivity : AppCompatActivity() {
             """.trimIndent()
             "quality" -> """
                 (function(){
+                  window.__ptUserQualityPicked = true;
                   window.postMessage({ type: 'vidrift:set', quality: $qVal }, '*');
                 })();
             """.trimIndent()
@@ -913,6 +914,34 @@ class MainActivity : AppCompatActivity() {
                   var rxSec = secLow === 'tamil' ? /(\btamil\b|\bta\b|\btam\b)/i : /(\benglish\b|\ben\b|\beng\b)/i;
                   var rxHindi = /(\bhindi\b|\bhi\b|\bhin\b)/i;
                   function isOriginal(s) { return /^\s*original(\s|$|·)/i.test(String(s || '')); }
+                  function scoreQuality(q) {
+                    var v = String((q && q.value != null ? q.value : (q && q.height != null ? q.height : q)) || '').trim();
+                    var l = String((q && (q.label || q.name || q.height)) || v).trim();
+                    var c = (l + ' ' + v).toLowerCase();
+                    if (!v || /^auto$/i.test(v) || /\bauto\b/i.test(l)) return -1;
+                    var h = q && Number(q.height);
+                    if (h && isFinite(h) && h >= 144) return h * 1000000 + ((q && (Number(q.bitrate) || Number(q.bandwidth))) || 0);
+                    if (/\b4k\b|\buhd\b|2160/.test(c)) return 2160000000;
+                    if (/\b2k\b|\bqhd\b|1440/.test(c)) return 1440000000;
+                    if (/\bfhd\b|full\s*hd|1080/.test(c)) return 1080000000;
+                    if (/\bhd\b|720/.test(c)) return 720000000;
+                    var m = c.match(/\b(\d{3,4})\s*p?\b/);
+                    if (m) { var r = Number(m[1]); if (r >= 144 && r <= 4320) return r * 1000000; }
+                    if (/original|source|max|ultra|best|highest/.test(c)) return 500000;
+                    if (/\bhigh\b/.test(c)) return 400000;
+                    if (/\bmed(ium)?\b/.test(c)) return 300000;
+                    if (/\blow\b/.test(c)) return 100000;
+                    return 1;
+                  }
+                  function pickBestQuality(list) {
+                    var best = null, bestScore = -1;
+                    for (var i = 0; i < list.length; i++) {
+                      var s = scoreQuality(list[i]);
+                      if (s > bestScore) { bestScore = s; best = list[i]; }
+                    }
+                    if (!best) return null;
+                    return (best && typeof best === 'object' && best.value != null) ? String(best.value) : String(best);
+                  }
                   function pickBestIndex(list, getter) {
                     var i, lbl;
                     for (i = 0; i < list.length; i++) {
@@ -931,50 +960,93 @@ class MainActivity : AppCompatActivity() {
                   }
                   var didNative = false;
                   function checkNative() {
-                    if (window.__ptUserAudioPicked || didNative) return;
-                    var v = document.querySelector('video');
-                    if (!v || !v.audioTracks || v.audioTracks.length < 2) return;
-                    var list = v.audioTracks;
-                    var idx = pickBestIndex(list, function(t){ return (t.label || '') + ' ' + (t.language || ''); });
-                    if (idx >= 0) {
-                      didNative = true;
-                      if (!list[idx].enabled) {
-                        for (var j = 0; j < list.length; j++) list[j].enabled = (j === idx);
+                    if (!window.__ptUserAudioPicked && !didNative) {
+                      var v = document.querySelector('video');
+                      if (v && v.audioTracks && v.audioTracks.length >= 2) {
+                        var list = v.audioTracks;
+                        var idx = pickBestIndex(list, function(t){ return (t.label || '') + ' ' + (t.language || ''); });
+                        if (idx >= 0) {
+                          didNative = true;
+                          if (!list[idx].enabled) {
+                            for (var j = 0; j < list.length; j++) list[j].enabled = (j === idx);
+                          }
+                        }
                       }
+                    }
+                    if (!window.__ptUserQualityPicked) {
+                      try {
+                        if (typeof window.jwplayer === 'function') {
+                          var jwp = window.jwplayer();
+                          var lvls = jwp && jwp.getQualityLevels && jwp.getQualityLevels();
+                          if (Array.isArray(lvls) && lvls.length > 1 && jwp.getCurrentQuality && jwp.getCurrentQuality() === 0 && !window.__ptJwQualApplied) {
+                            var bq = -1, bs = -1;
+                            for (var k = 0; k < lvls.length; k++) { var sc = scoreQuality(lvls[k]); if (sc > bs) { bs = sc; bq = k; } }
+                            if (bq >= 0) { window.__ptJwQualApplied = true; jwp.setCurrentQuality(bq); }
+                          }
+                        }
+                      } catch(e) {}
+                      try {
+                        if (window.art && window.art.hls && Array.isArray(window.art.hls.levels) && window.art.hls.levels.length > 1 && !window.__ptArtQualApplied) {
+                          var ah = window.art.hls, bIdx = 0, bSc = -1;
+                          for (var a = 0; a < ah.levels.length; a++) {
+                            var lv = ah.levels[a];
+                            var asc = ((lv.height || 0) * 1000000) + (lv.bitrate || 0);
+                            if (asc > bSc) { bSc = asc; bIdx = a; }
+                          }
+                          window.__ptArtQualApplied = true;
+                          ah.startLevel = bIdx;
+                          ah.currentLevel = bIdx;
+                        }
+                      } catch(e) {}
                     }
                   }
                   var lastSentVal = null;
                   var lastSentSourceVal = null;
+                  var appliedQualityKey = null;
                   function onMsg(ev) {
-                    if (window.__ptUserAudioPicked) return;
                     var d = ev && ev.data;
                     if (!d || d.type !== 'vidrift:state') return;
-                    var list = Array.isArray(d.audios) ? d.audios : [];
-                    if (list.length > 0) {
-                      var idx = pickBestIndex(list, function(a){
-                        return typeof a === 'string' ? a : (a && (a.label || a.name || a.lang || a.value));
-                      });
-                      if (idx >= 0) {
-                        var item = list[idx];
-                        var targetVal = (item && item.value != null) ? String(item.value) : String(idx);
-                        if (String(d.audio) !== targetVal && lastSentVal !== targetVal) {
-                          lastSentVal = targetVal;
-                          window.postMessage({ type: 'vidrift:set', audio: targetVal }, '*');
+                    if (!window.__ptUserAudioPicked) {
+                      var list = Array.isArray(d.audios) ? d.audios : [];
+                      if (list.length > 0) {
+                        var idx = pickBestIndex(list, function(a){
+                          return typeof a === 'string' ? a : (a && (a.label || a.name || a.lang || a.value));
+                        });
+                        if (idx >= 0) {
+                          var item = list[idx];
+                          var targetVal = (item && item.value != null) ? String(item.value) : String(idx);
+                          if (String(d.audio) !== targetVal && lastSentVal !== targetVal) {
+                            lastSentVal = targetVal;
+                            window.postMessage({ type: 'vidrift:set', audio: targetVal }, '*');
+                          }
                         }
-                        return;
+                      } else {
+                        var sources = Array.isArray(d.sources) ? d.sources : [];
+                        if (sources.length > 1) {
+                          var sIdx = pickBestIndex(sources, function(s){
+                            return typeof s === 'string' ? s : (s && (s.label || s.name || s.value));
+                          });
+                          if (sIdx >= 0) {
+                            var sItem = sources[sIdx];
+                            var sVal = (sItem && sItem.value != null) ? String(sItem.value) : String(sIdx);
+                            if (String(d.source) !== sVal && lastSentSourceVal !== sVal) {
+                              lastSentSourceVal = sVal;
+                              window.postMessage({ type: 'vidrift:set', source: sVal }, '*');
+                            }
+                          }
+                        }
                       }
                     }
-                    var sources = Array.isArray(d.sources) ? d.sources : [];
-                    if (sources.length > 1) {
-                      var sIdx = pickBestIndex(sources, function(s){
-                        return typeof s === 'string' ? s : (s && (s.label || s.name || s.value));
-                      });
-                      if (sIdx >= 0) {
-                        var sItem = sources[sIdx];
-                        var sVal = (sItem && sItem.value != null) ? String(sItem.value) : String(sIdx);
-                        if (String(d.source) !== sVal && lastSentSourceVal !== sVal) {
-                          lastSentSourceVal = sVal;
-                          window.postMessage({ type: 'vidrift:set', source: sVal }, '*');
+                    if (!window.__ptUserQualityPicked) {
+                      var qs = Array.isArray(d.qualities) ? d.qualities : [];
+                      var bestQual = pickBestQuality(qs);
+                      if (bestQual) {
+                        var streamKey = String(d.server || '') + '|' + String(d.source || '') + '|' + qs.length;
+                        if (appliedQualityKey !== streamKey) {
+                          appliedQualityKey = streamKey;
+                          if (String(d.quality || '').toLowerCase() !== bestQual.toLowerCase()) {
+                            window.postMessage({ type: 'vidrift:set', quality: bestQual }, '*');
+                          }
                         }
                       }
                     }
@@ -985,7 +1057,7 @@ class MainActivity : AppCompatActivity() {
                   var tries = 0;
                   var timer = setInterval(function() {
                     tries++;
-                    if (window.__ptUserAudioPicked || tries > 14) {
+                    if ((window.__ptUserAudioPicked && window.__ptUserQualityPicked) || tries > 18) {
                       window.removeEventListener('message', onMsg);
                       clearInterval(timer);
                       return;

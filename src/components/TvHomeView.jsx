@@ -333,7 +333,7 @@ export default function TvHomeView({
     const isContinueShelf = key === "continue";
     const leadItem = isContinueShelf ? items[0] : null;
     return (
-      <section key={key} className="tv-shelf">
+      <section key={key} data-shelf-id={key} className="tv-shelf">
         <div className="tv-shelf-header">
           <div className="tv-shelf-title-row">
             <h2 className="tv-shelf-title">{title}</h2>

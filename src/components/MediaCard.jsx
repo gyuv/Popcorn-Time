@@ -88,6 +88,7 @@ const MediaCard = memo(function MediaCard({
     <>
       <div
         className={`card${landscape ? " card--landscape" : ""}${isWatched ? " ep-watched" : ""}${isUnreleased ? " card--unreleased" : ""}`}
+        data-card-key={`${isTV ? "tv" : "movie"}_${item.id}`}
         onClick={onClick}
         onContextMenu={isUnreleased ? undefined : openMenu}
       >

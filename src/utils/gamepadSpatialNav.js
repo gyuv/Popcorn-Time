@@ -111,7 +111,10 @@ function clearHighlight() {
   currentEl?.classList.remove(FOCUS_CLASS);
 }
 
-export function setGamepadFocus(el, { scroll = true } = {}) {
+export function setGamepadFocus(
+  el,
+  { scroll = true, block = "nearest", behavior = "auto" } = {},
+) {
   clearHighlight();
   currentEl = el || null;
   if (!currentEl) return;
@@ -125,12 +128,14 @@ export function setGamepadFocus(el, { scroll = true } = {}) {
   if (scroll) {
     if (currentEl.closest(".tv-hero, .detail-hero")) {
       const mainEl = currentEl.closest(".main") || document.querySelector(".main");
-      if (mainEl) mainEl.scrollTop = 0;
+      if (mainEl) {
+        mainEl.scrollTo?.({ top: 0, behavior });
+      }
     } else if (!currentEl.closest(".tv-topbar")) {
       currentEl.scrollIntoView?.({
-        block: "nearest",
+        block,
         inline: "nearest",
-        behavior: "auto",
+        behavior,
       });
     }
   }
@@ -205,8 +210,10 @@ function pickInitial(candidates, scope = document) {
     const isPrimaryCta = el.matches(
       ".detail-actions .btn-primary, .tv-cta-btn.btn-primary, .tv-upnext-play-btn",
     );
+    const offscreenPenalty = r.bottom <= 24 || r.top >= window.innerHeight ? 20000 : 0;
     const penalty =
       (isTopOrSide ? 50000 : 0) +
+      offscreenPenalty +
       (isCloseBtn ? 800 : 0) +
       (isPrimaryCta ? -2000 : 0);
     const score = Math.max(0, r.top) * 2 + Math.max(0, r.left) + penalty;

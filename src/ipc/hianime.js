@@ -566,9 +566,17 @@ function buildPlayerHtml(videoUrl, startTime, subtitleUrl, nonce) {
   if(window.Hls&&Hls.isSupported()){
     const hls=new Hls({autoStartLoad:false});
     hls.loadSource(src);hls.attachMedia(video);
-    hls.on(Hls.Events.MANIFEST_PARSED,()=>{
-      // start on the best quality (like ani-cli); ABR may still adapt downwards
-      hls.startLevel=hls.levels.length-1;
+    hls.once(Hls.Events.MANIFEST_PARSED,()=>{
+      // Pick the true highest resolution/bitrate level by default instead of Auto (-1)
+      let bestIdx = hls.levels.length - 1;
+      let bestScore = -1;
+      for (let i = 0; i < hls.levels.length; i++) {
+        const lvl = hls.levels[i] || {};
+        const score = ((lvl.height || 0) * 1000000) + (lvl.bitrate || 0);
+        if (score > bestScore) { bestScore = score; bestIdx = i; }
+      }
+      hls.startLevel=bestIdx;
+      hls.currentLevel=bestIdx;
       hls.startLoad(startTime>0?startTime:-1);
       video.play().catch(()=>{});
     });
