@@ -2,7 +2,13 @@ import { useState, useEffect, useMemo, useCallback } from "react";
 import MediaCard from "../components/MediaCard";
 import TrendingCarousel from "../components/TrendingCarousel";
 import TvHomeView from "../components/TvHomeView";
-import { PlayIcon, StarIcon, WifiOffIcon, PhoneInstallIcon } from "../components/Icons";
+import {
+  PlayIcon,
+  StarIcon,
+  WifiOffIcon,
+  PhoneInstallIcon,
+  FilterIcon,
+} from "../components/Icons";
 import { imgUrl, tmdbFetch } from "../utils/api";
 import { useRatings, getRatingForItem } from "../utils/useRatings";
 import { isRestricted } from "../utils/ageRating";
@@ -19,6 +25,13 @@ import {
   loadTvPrefs,
   saveTvPrefs,
 } from "../utils/tvPrefs";
+import {
+  CATEGORIES,
+  GENRES,
+  SORTS,
+  RATINGS,
+  useDiscoverResults,
+} from "../utils/discover";
 
 /**
  * Extract up to `count` unique, recently watched items from the user's
@@ -68,6 +81,7 @@ export default function HomePage({
   const [topRatedItems, setTopRatedItems] = useState([]);
   const [latestMovies, setLatestMovies] = useState([]);
   const [tvPrefs, setTvPrefs] = useState(loadTvPrefs);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [langMovies, setLangMovies] = useState(null);
   const [langTV, setLangTV] = useState(null);
   const [langTopRated, setLangTopRated] = useState(null);
@@ -101,6 +115,25 @@ export default function HomePage({
     setTvPrefs(next);
     saveTvPrefs(next);
   }, []);
+  const updateFilterPrefs = useCallback((patch) => {
+    const cur = loadTvPrefs();
+    const next = { ...cur, ...patch };
+    setTvPrefs(next);
+    saveTvPrefs(next);
+  }, []);
+  const langQueryParam = useMemo(
+    () =>
+      selectedLangs.length > 0
+        ? `&with_original_language=${selectedLangs.join("|")}`
+        : "",
+    [selectedLangs],
+  );
+  const langBadgeLabel = useMemo(() => {
+    if (selectedLangs.length === 0) return "";
+    return selectedLangs
+      .map((c) => PREFERRED_LANGUAGES.find((l) => l.code === c)?.label || c)
+      .join(" · ");
+  }, [selectedLangs]);
 
   // Load layout config (order + visibility) once on mount
   const [layout] = useState(() => loadHomeLayout());
@@ -192,14 +225,11 @@ export default function HomePage({
   useEffect(() => {
     if (!apiKey || offline) return;
     let cancelled = false;
-    const today = new Date().toISOString().slice(0, 10);
-    const minVotes = selectedLangs.length > 0 ? 5 : 20;
-    const langParam =
-      selectedLangs.length > 0
-        ? `&with_original_language=${selectedLangs.join("|")}`
-        : "";
+    const now = new Date();
+    const todayLocal = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    const minVotes = selectedLangs.length > 0 ? 3 : 20;
     tmdbFetch(
-      `/discover/movie?sort_by=primary_release_date.desc&primary_release_date.lte=${today}&vote_count.gte=${minVotes}${langParam}&page=1`,
+      `/discover/movie?sort_by=primary_release_date.desc&primary_release_date.lte=${todayLocal}&vote_count.gte=${minVotes}${langQueryParam}&page=1`,
       apiKey,
     )
       .then((d) => {
@@ -262,6 +292,23 @@ export default function HomePage({
     () => latestMovies.filter((item) => !itemRestricted(item)),
     [latestMovies, itemRestricted],
   );
+
+  const {
+    isFiltered,
+    items: discoverItems,
+    loading: discoverLoading,
+    loadingMore: discoverLoadingMore,
+    hasMore: discoverHasMore,
+    totalResults: discoverTotalResults,
+    loadMore: loadMoreDiscover,
+    sentinelRef: discoverSentinelRef,
+  } = useDiscoverResults({
+    apiKey,
+    offline,
+    prefs: tvPrefs,
+    langQueryParam,
+    itemRestricted,
+  });
 
   // Filter recommended items that exceed age limit setting, and prioritize preferred languages
   const filteredRecommendedItems = useMemo(() => {
@@ -520,33 +567,189 @@ export default function HomePage({
         </div>
       )}
 
-      {/* ── Content Language Quick Filter ── */}
+      {/* ── Content Language Quick Filter & Discover Controls ── */}
       {!offline && !loading && (
-        <div className="home-lang-bar">
-          <button
-            className={`tv-pref-chip${selectedLangs.length === 0 ? " tv-pref-chip--active" : ""}`}
-            onClick={clearPrefLangs}
-          >
-            {selectedLangs.length === 0 ? "✓ " : ""}All Languages
-          </button>
-          {PREFERRED_LANGUAGES.map((l) => {
-            const active = selectedLangs.includes(l.code);
-            return (
+        <>
+          <div className="home-lang-bar">
+            <button
+              className={`tv-pref-chip${filtersOpen || isFiltered ? " tv-pref-chip--active" : ""}`}
+              onClick={() => setFiltersOpen((o) => !o)}
+            >
+              <FilterIcon size={13} />
+              <span>{filtersOpen ? "Filters ▴" : "Filters ▾"}</span>
+            </button>
+            {isFiltered && (
               <button
-                key={l.code}
-                className={`tv-pref-chip${active ? " tv-pref-chip--active" : ""}`}
-                onClick={() => togglePrefLang(l.code)}
+                className="tv-pref-chip tv-chip--reset"
+                onClick={() =>
+                  updateFilterPrefs({
+                    category: "all",
+                    genreId: "all",
+                    sortBy: "popularity.desc",
+                    minRating: 0,
+                  })
+                }
               >
-                {active ? "✓ " : ""}
-                {l.label}
+                Reset
               </button>
-            );
-          })}
-        </div>
+            )}
+            <button
+              className={`tv-pref-chip${selectedLangs.length === 0 ? " tv-pref-chip--active" : ""}`}
+              onClick={clearPrefLangs}
+            >
+              {selectedLangs.length === 0 ? "✓ " : ""}All Languages
+            </button>
+            {PREFERRED_LANGUAGES.map((l) => {
+              const active = selectedLangs.includes(l.code);
+              return (
+                <button
+                  key={l.code}
+                  className={`tv-pref-chip${active ? " tv-pref-chip--active" : ""}`}
+                  onClick={() => togglePrefLang(l.code)}
+                >
+                  {active ? "✓ " : ""}
+                  {l.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {filtersOpen && (
+            <section className="tv-filter-shell home-filter-shell">
+              <div className="tv-filter-row">
+                <div className="tv-filter-group">
+                  {CATEGORIES.map((c) => (
+                    <button
+                      key={c.id}
+                      className={`tv-chip${tvPrefs.category === c.id ? " tv-chip--active" : ""}`}
+                      onClick={() => updateFilterPrefs({ category: c.id })}
+                    >
+                      {c.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="tv-filter-divider" />
+
+                <div className="tv-filter-group">
+                  {SORTS.map((s) => (
+                    <button
+                      key={s.id}
+                      className={`tv-chip${tvPrefs.sortBy === s.id ? " tv-chip--active" : ""}`}
+                      onClick={() => updateFilterPrefs({ sortBy: s.id })}
+                    >
+                      {s.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="tv-filter-divider" />
+
+                <div className="tv-filter-group">
+                  {RATINGS.map((r) => (
+                    <button
+                      key={r.value}
+                      className={`tv-chip${tvPrefs.minRating === r.value ? " tv-chip--active" : ""}`}
+                      onClick={() => updateFilterPrefs({ minRating: r.value })}
+                    >
+                      {r.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="tv-genre-row">
+                {GENRES.map((g) => (
+                  <button
+                    key={g.id}
+                    className={`tv-genre-pill${tvPrefs.genreId === g.id ? " tv-genre-pill--active" : ""}`}
+                    onClick={() => updateFilterPrefs({ genreId: g.id })}
+                  >
+                    {g.label}
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+        </>
       )}
 
-      {/* ── Rows in user-configured order ── */}
-      {rowOrder.map((id) => {
+      {/* ── Filtered Discover Grid OR Rows in user-configured order ── */}
+      {isFiltered ? (
+        <div className="section home-filtered-section">
+          <div className="tv-shelf-header">
+            <h2 className="section-title" style={{ marginBottom: 0 }}>
+              Filtered Results
+              {tvPrefs.category !== "all"
+                ? ` · ${CATEGORIES.find((c) => c.id === tvPrefs.category)?.label}`
+                : ""}
+              {tvPrefs.genreId !== "all"
+                ? ` · ${GENRES.find((g) => g.id === tvPrefs.genreId)?.label}`
+                : ""}
+              {langBadgeLabel ? ` · ${langBadgeLabel}` : ""}
+            </h2>
+            {!discoverLoading && (
+              <span className="tv-shelf-count">
+                {discoverTotalResults > discoverItems.length
+                  ? `${discoverItems.length} of ${discoverTotalResults.toLocaleString()} titles`
+                  : `${discoverItems.length} titles`}
+              </span>
+            )}
+          </div>
+          {discoverLoading ? (
+            <div className="loader" style={{ minHeight: "35vh" }}>
+              <div className="spinner" />
+            </div>
+          ) : discoverItems.length === 0 ? (
+            <div className="tv-empty-filter">
+              No titles match those filters. Try adding another language, lowering
+              the minimum rating, or resetting filters.
+            </div>
+          ) : (
+            <>
+              <div className="cards-grid">
+                {discoverItems.map((item) => {
+                  const type = item.media_type === "tv" ? "tv" : "movie";
+                  const rk = `${type}_${item.id}`;
+                  const rd = enrichedRatingsMap[rk] || {};
+                  return (
+                    <MediaCard
+                      key={rk}
+                      item={item}
+                      onClick={() => onSelect(item)}
+                      progress={0}
+                      watched={watched}
+                      onMarkWatched={onMarkWatched}
+                      onMarkUnwatched={onMarkUnwatched}
+                      ageRating={rd.cert}
+                      restricted={rd.restricted}
+                    />
+                  );
+                })}
+              </div>
+              {discoverHasMore && (
+                <div
+                  ref={discoverSentinelRef}
+                  style={{
+                    display: "flex",
+                    justifyContent: "center",
+                    padding: "20px 0 8px",
+                  }}
+                >
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    disabled={discoverLoadingMore}
+                    onClick={loadMoreDiscover}
+                  >
+                    {discoverLoadingMore ? "Loading more..." : "Load More Results"}
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      ) : rowOrder.map((id) => {
         if (!rowVisible[id]) return null;
 
         if (id === "continue") {
@@ -640,7 +843,7 @@ export default function HomePage({
         if (id === "latestMovies") {
           return renderSectionRow(
             "latestMovies",
-            "Latest Movies",
+            langBadgeLabel ? `Latest Movies · ${langBadgeLabel}` : "Latest Movies",
             filteredLatestMovies,
           );
         }

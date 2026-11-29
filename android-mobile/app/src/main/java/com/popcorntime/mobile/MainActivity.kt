@@ -52,11 +52,24 @@ class MainActivity : AppCompatActivity() {
     private var playerVisible = false
     private var isFullscreen = false
     private var lastPlayerUrl = "about:blank"
+    @Volatile
+    private var preferredAudioLang: String = "tamil"
+
+    private fun normalizeAudioPref(raw: String?): String {
+        return when (raw?.trim()?.lowercase()) {
+            "english", "en", "eng" -> "english"
+            else -> "tamil"
+        }
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AdBlocker.init(this)
+        preferredAudioLang = normalizeAudioPref(
+            getSharedPreferences("popcorntime_secure", Context.MODE_PRIVATE)
+                .getString("preferredAudioLang", "tamil")
+        )
 
         rootContainer = FrameLayout(this).apply {
             setBackgroundColor(Color.parseColor("#0A0A0A"))
@@ -266,13 +279,159 @@ class MainActivity : AppCompatActivity() {
             return AdBlocker.isBlocked(url)
         }
 
+        private fun injectAudioStorage(view: WebView?) {
+            val lang = normalizeAudioPref(preferredAudioLang)
+            val want = if (lang == "english") "English" else "Tamil"
+            val qWant = JSONObject.quote(want)
+            val js = """
+                (function(){
+                  if (!location || !location.protocol || !location.protocol.startsWith('http')) return;
+                  try {
+                    localStorage.setItem('vidrift:audio-lang', $qWant);
+                    localStorage.setItem('vidrift:orion:dub', $qWant);
+                    if (!window.__ptUserServerPicked) {
+                      localStorage.removeItem('vidrift:provider');
+                    }
+                  } catch(e) {}
+                })();
+            """.trimIndent()
+            view?.evaluateJavascript(js, null)
+        }
+
+        private fun injectPreferredAudio(view: WebView?) {
+            val lang = normalizeAudioPref(preferredAudioLang)
+            val primary = if (lang == "english") "English" else "Tamil"
+            val secondary = if (lang == "english") "Tamil" else "English"
+            val qPrimary = JSONObject.quote(primary)
+            val qSecondary = JSONObject.quote(secondary)
+            val js = """
+                (function(){
+                  var primary = $qPrimary;
+                  var secondary = $qSecondary;
+                  var priLow = primary.toLowerCase();
+                  var secLow = secondary.toLowerCase();
+                  try {
+                    localStorage.setItem('vidrift:audio-lang', primary);
+                    localStorage.setItem('vidrift:orion:dub', primary);
+                    if (!window.__ptUserServerPicked) {
+                      localStorage.removeItem('vidrift:provider');
+                    }
+                  } catch(e) {}
+                  if (window.__ptAudioWatcher) return;
+                  window.__ptAudioWatcher = true;
+                  var rxPri = priLow === 'tamil' ? /(\btamil\b|\bta\b|\btam\b)/i : /(\benglish\b|\ben\b|\beng\b)/i;
+                  var rxSec = secLow === 'tamil' ? /(\btamil\b|\bta\b|\btam\b)/i : /(\benglish\b|\ben\b|\beng\b)/i;
+                  var rxHindi = /(\bhindi\b|\bhi\b|\bhin\b)/i;
+                  function isOriginal(s) { return /^\s*original(\s|$|·)/i.test(String(s || '')); }
+                  function pickBestIndex(list, getter) {
+                    var i, lbl;
+                    for (i = 0; i < list.length; i++) {
+                      lbl = String(getter(list[i]) || '').toLowerCase();
+                      if (lbl.indexOf(priLow) >= 0 || rxPri.test(lbl)) return i;
+                    }
+                    for (i = 0; i < list.length; i++) {
+                      lbl = String(getter(list[i]) || '');
+                      if (isOriginal(lbl) && !rxHindi.test(lbl)) return i;
+                    }
+                    for (i = 0; i < list.length; i++) {
+                      lbl = String(getter(list[i]) || '').toLowerCase();
+                      if (lbl.indexOf(secLow) >= 0 || rxSec.test(lbl)) return i;
+                    }
+                    return -1;
+                  }
+                  var didNative = false;
+                  function checkNative() {
+                    if (window.__ptUserAudioPicked || didNative) return;
+                    var v = document.querySelector('video');
+                    if (!v || !v.audioTracks || v.audioTracks.length < 2) return;
+                    var list = v.audioTracks;
+                    var idx = pickBestIndex(list, function(t){ return (t.label || '') + ' ' + (t.language || ''); });
+                    if (idx >= 0) {
+                      didNative = true;
+                      if (!list[idx].enabled) {
+                        for (var j = 0; j < list.length; j++) list[j].enabled = (j === idx);
+                      }
+                    }
+                  }
+                  var lastSentVal = null;
+                  var lastSentSourceVal = null;
+                  function onMsg(ev) {
+                    if (window.__ptUserAudioPicked) return;
+                    var d = ev && ev.data;
+                    if (!d || d.type !== 'vidrift:state') return;
+                    var list = Array.isArray(d.audios) ? d.audios : [];
+                    if (list.length > 0) {
+                      var idx = pickBestIndex(list, function(a){
+                        return typeof a === 'string' ? a : (a && (a.label || a.name || a.lang || a.value));
+                      });
+                      if (idx >= 0) {
+                        var item = list[idx];
+                        var targetVal = (item && item.value != null) ? String(item.value) : String(idx);
+                        if (String(d.audio) !== targetVal && lastSentVal !== targetVal) {
+                          lastSentVal = targetVal;
+                          window.postMessage({ type: 'vidrift:set', audio: targetVal }, '*');
+                        }
+                        return;
+                      }
+                    }
+                    var sources = Array.isArray(d.sources) ? d.sources : [];
+                    if (sources.length > 1) {
+                      var sIdx = pickBestIndex(sources, function(s){
+                        return typeof s === 'string' ? s : (s && (s.label || s.name || s.value));
+                      });
+                      if (sIdx >= 0) {
+                        var sItem = sources[sIdx];
+                        var sVal = (sItem && sItem.value != null) ? String(sItem.value) : String(sIdx);
+                        if (String(d.source) !== sVal && lastSentSourceVal !== sVal) {
+                          lastSentSourceVal = sVal;
+                          window.postMessage({ type: 'vidrift:set', source: sVal }, '*');
+                        }
+                      }
+                    }
+                  }
+                  window.addEventListener('message', onMsg);
+                  checkNative();
+                  try { window.postMessage({ type: 'vidrift:get-state' }, '*'); } catch(e) {}
+                  var tries = 0;
+                  var timer = setInterval(function() {
+                    tries++;
+                    if (window.__ptUserAudioPicked || tries > 14) {
+                      window.removeEventListener('message', onMsg);
+                      clearInterval(timer);
+                      return;
+                    }
+                    checkNative();
+                    try { window.postMessage({ type: 'vidrift:get-state' }, '*'); } catch(e) {}
+                  }, 1200);
+                })();
+            """.trimIndent()
+            view?.evaluateJavascript(js, null)
+        }
+
         override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
             super.onPageStarted(view, url, favicon)
+        }
+
+        override fun onPageCommitVisible(view: WebView?, url: String?) {
+            super.onPageCommitVisible(view, url)
+            if (!url.isNullOrBlank() && url != "about:blank") {
+                injectAudioStorage(view)
+            }
         }
 
         override fun onPageFinished(view: WebView?, url: String?) {
             super.onPageFinished(view, url)
             if (!url.isNullOrBlank() && url != "about:blank") {
+                injectPreferredAudio(view)
+                val noBlurJs = """
+                    (function(){
+                      var s = document.getElementById('__pt_no_blur') || document.createElement('style');
+                      s.id = '__pt_no_blur';
+                      s.textContent = '.lb-menu,.panel,.ctrl-btn,.lb-btn,.top-actions .ctrl-btn{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;}.lb-menu,.panel{background:rgba(16,18,26,0.95)!important;}';
+                      (document.head || document.documentElement).appendChild(s);
+                    })();
+                """.trimIndent()
+                view?.evaluateJavascript(noBlurJs, null)
                 AdBlocker.siteTweakCssForUrl(url)?.let { css ->
                     val js = """
                         (function(){
@@ -578,6 +737,13 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun quitApp() {
             mainHandler.post { finish() }
+        }
+
+        @JavascriptInterface
+        fun setPreferredAudioLang(lang: String) {
+            val normalized = normalizeAudioPref(lang)
+            preferredAudioLang = normalized
+            prefs.edit().putString("preferredAudioLang", normalized).apply()
         }
 
         @JavascriptInterface

@@ -5,6 +5,7 @@ import {
   useRef,
 } from "react";
 import { isAndroidApp, isElectronDesktop } from "../utils/platform";
+import { getPreferredAudioLang } from "./AudioPrefButton";
 
 /**
  * Drop-in replacement for Electron's <webview> element across all platforms:
@@ -69,6 +70,102 @@ const WebEmbedIframe = forwardRef(function WebEmbedIframe(
 
   useEffect(() => {
     currentSrcRef.current = src || "about:blank";
+  }, [src]);
+
+  // Apply preferred audio language (Tamil or English) to cross-origin VidRift iframes
+  // on Website, iOS PWA, and Desktop without disturbing the player's UI settings.
+  useEffect(() => {
+    const urlStr = src || "";
+    if (!urlStr || urlStr === "about:blank") return;
+    let targetOrigin = "";
+    try {
+      const parsed = new URL(urlStr);
+      if (parsed.hostname.includes("vidrift")) targetOrigin = parsed.origin;
+    } catch {}
+    if (!targetOrigin) return;
+
+    const pref = getPreferredAudioLang();
+    const priLow = pref === "english" ? "english" : "tamil";
+    const secLow = pref === "english" ? "tamil" : "english";
+    const rxPri =
+      priLow === "tamil"
+        ? /(\btamil\b|\bta\b|\btam\b)/i
+        : /(\benglish\b|\ben\b|\beng\b)/i;
+    const rxSec =
+      secLow === "tamil"
+        ? /(\btamil\b|\bta\b|\btam\b)/i
+        : /(\benglish\b|\ben\b|\beng\b)/i;
+    const rxHindi = /(\bhindi\b|\bhi\b|\bhin\b)/i;
+    const isOrig = (s) => /^\s*original(\s|$|·)/i.test(String(s || ""));
+    const pickIdx = (list) => {
+      for (let i = 0; i < list.length; i++) {
+        const lbl = String(list[i]?.label || list[i]?.name || list[i] || "").toLowerCase();
+        if (lbl.includes(priLow) || rxPri.test(lbl)) return i;
+      }
+      for (let i = 0; i < list.length; i++) {
+        const lbl = String(list[i]?.label || list[i]?.name || list[i] || "");
+        if (isOrig(lbl) && !rxHindi.test(lbl)) return i;
+      }
+      for (let i = 0; i < list.length; i++) {
+        const lbl = String(list[i]?.label || list[i]?.name || list[i] || "").toLowerCase();
+        if (lbl.includes(secLow) || rxSec.test(lbl)) return i;
+      }
+      return -1;
+    };
+
+    let applied = false;
+    let lastAudioSent = null;
+    let lastSourceSent = null;
+    const postCmd = (msg) => {
+      try {
+        iframeRef.current?.contentWindow?.postMessage(msg, targetOrigin);
+      } catch {}
+    };
+    const onMsg = (ev) => {
+      if (applied) return;
+      if (ev.origin !== targetOrigin) return;
+      const d = ev.data;
+      if (!d || d.type !== "vidrift:state") return;
+      const audios = Array.isArray(d.audios) ? d.audios : [];
+      if (audios.length > 0) {
+        const idx = pickIdx(audios);
+        if (idx >= 0) {
+          const val = audios[idx]?.value != null ? String(audios[idx].value) : String(idx);
+          if (String(d.audio) !== val && lastAudioSent !== val) {
+            lastAudioSent = val;
+            postCmd({ type: "vidrift:set", audio: val });
+          }
+          applied = true;
+          return;
+        }
+      }
+      const sources = Array.isArray(d.sources) ? d.sources : [];
+      if (sources.length > 1) {
+        const sIdx = pickIdx(sources);
+        if (sIdx >= 0) {
+          const sVal = sources[sIdx]?.value != null ? String(sources[sIdx].value) : String(sIdx);
+          if (String(d.source) !== sVal && lastSourceSent !== sVal) {
+            lastSourceSent = sVal;
+            postCmd({ type: "vidrift:set", source: sVal });
+          }
+          applied = true;
+        }
+      }
+    };
+    window.addEventListener("message", onMsg);
+    let tries = 0;
+    const timer = setInterval(() => {
+      tries++;
+      if (applied || tries > 15) {
+        clearInterval(timer);
+        return;
+      }
+      postCmd({ type: "vidrift:get-state" });
+    }, 1100);
+    return () => {
+      window.removeEventListener("message", onMsg);
+      clearInterval(timer);
+    };
   }, [src]);
 
   const emit = (evt, payload = {}) => {

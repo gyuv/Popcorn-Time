@@ -5228,9 +5228,26 @@ html.android-mobile .main {
     flex-shrink: 0;
 }
 
+.home-filter-shell {
+    margin: 10px 48px 18px;
+}
+
+.home-filtered-section {
+    padding: 12px 48px 32px;
+}
+
 @media (max-width: 768px) {
     .home-lang-bar {
         padding: 12px 14px 2px;
+    }
+
+    .home-filter-shell {
+        margin: 8px 14px 14px;
+        padding: 12px 14px;
+    }
+
+    .home-filtered-section {
+        padding: 10px 14px 24px;
     }
 }
 

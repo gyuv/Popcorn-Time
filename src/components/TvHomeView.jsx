@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef, useCallback } from "react";
+import { useState, useEffect, useMemo } from "react";
 import MediaCard from "./MediaCard";
 import {
   PlayIcon,
@@ -22,51 +22,17 @@ import {
   saveTvPrefs,
 } from "../utils/tvPrefs";
 import {
+  CATEGORIES,
+  GENRES,
+  SORTS,
+  RATINGS,
+  useDiscoverResults,
+} from "../utils/discover";
+import {
   ensureInitialFocus,
   getGamepadFocus,
   clearGamepadFocus,
 } from "../utils/gamepadSpatialNav";
-
-const CATEGORIES = [
-  { id: "all", label: "All" },
-  { id: "movie", label: "Movies" },
-  { id: "tv", label: "Series" },
-  { id: "anime", label: "Anime" },
-];
-
-const GENRES = [
-  { id: "all", label: "All Genres" },
-  { id: "28", label: "Action", tvId: "10759" },
-  { id: "12", label: "Adventure", tvId: "10759" },
-  { id: "16", label: "Animation" },
-  { id: "35", label: "Comedy" },
-  { id: "80", label: "Crime" },
-  { id: "18", label: "Drama" },
-  { id: "14", label: "Fantasy", tvId: "10765" },
-  { id: "27", label: "Horror" },
-  { id: "9648", label: "Mystery" },
-  { id: "10749", label: "Romance" },
-  { id: "878", label: "Sci-Fi", tvId: "10765" },
-  { id: "53", label: "Thriller" },
-  { id: "cc", label: "CC" },
-];
-
-const SORTS = [
-  { id: "popularity.desc", label: "Popular" },
-  { id: "vote_average.desc", label: "Top Rated" },
-  {
-    id: "primary_release_date.desc",
-    tvSort: "first_air_date.desc",
-    label: "Newest",
-  },
-];
-
-const RATINGS = [
-  { value: 0, label: "All ★" },
-  { value: 6, label: "6.0+" },
-  { value: 7, label: "7.0+" },
-  { value: 8, label: "8.0+" },
-];
 
 export default function TvHomeView({
   trending,
@@ -100,14 +66,6 @@ export default function TvHomeView({
   const [langTV, setLangTV] = useState(null);
   const [langTopRated, setLangTopRated] = useState(null);
   const [latestMovies, setLatestMovies] = useState([]);
-  const [discoverItems, setDiscoverItems] = useState([]);
-  const [discoverLoading, setDiscoverLoading] = useState(false);
-  const [discoverLoadingMore, setDiscoverLoadingMore] = useState(false);
-  const [discoverPage, setDiscoverPage] = useState(1);
-  const [discoverHasMore, setDiscoverHasMore] = useState(false);
-  const [discoverTotalResults, setDiscoverTotalResults] = useState(0);
-  const discoverSentinelRef = useRef(null);
-  const discoverGenRef = useRef(0);
 
   useEffect(() => {
     const handler = (e) => setPrefs(e.detail || loadTvPrefs());
@@ -350,221 +308,22 @@ export default function TvHomeView({
     };
   }, [apiKey, offline, favorites, saved, inProgress, langQueryParam]);
 
-  const isFiltered =
-    prefs.category !== "all" ||
-    prefs.genreId !== "all" ||
-    prefs.sortBy !== "popularity.desc" ||
-    prefs.minRating > 0;
-
-  const fetchDiscoverPage = useCallback(
-    async (pageNum) => {
-      const genreObj = GENRES.find((g) => g.id === prefs.genreId);
-      const isCc = prefs.genreId === "cc";
-      const sortObj = SORTS.find((s) => s.id === prefs.sortBy) || SORTS[0];
-      const minVotes = isCc
-        ? prefs.sortBy === "vote_average.desc"
-          ? 50
-          : 10
-        : prefs.sortBy === "vote_average.desc"
-          ? 150
-          : 25;
-      const ratingParam =
-        prefs.minRating > 0 ? `&vote_average.gte=${prefs.minRating}` : "";
-      // TMDB keywords: 281741=nudity, 256466=erotic, 298666=erotic romance, 155477=softcore
-      const ccKeywords = "281741|256466|298666|155477";
-
-      const buildMovieQueries = () => {
-        const lang =
-          prefs.category === "anime"
-            ? "&with_original_language=ja"
-            : langQueryParam;
-        if (isCc) {
-          const animeGenre = prefs.category === "anime" ? "&with_genres=16" : "";
-          return [
-            `/discover/movie?include_adult=true&certification_country=US&certification=NC-17&sort_by=${sortObj.id}&vote_count.gte=${minVotes}${ratingParam}${animeGenre}${lang}&page=${pageNum}`,
-            `/discover/movie?include_adult=true&with_keywords=${ccKeywords}&sort_by=${sortObj.id}&vote_count.gte=${minVotes}${ratingParam}${animeGenre}${lang}&page=${pageNum}`,
-          ];
-        }
-        const g =
-          prefs.category === "anime"
-            ? genreObj && genreObj.id !== "all" && genreObj.id !== "16"
-              ? `16,${genreObj.id}`
-              : "16"
-            : genreObj && genreObj.id !== "all"
-              ? genreObj.id
-              : "";
-        const gParam = g ? `&with_genres=${g}` : "";
-        return [
-          `/discover/movie?sort_by=${sortObj.id}&vote_count.gte=${minVotes}${ratingParam}${gParam}${lang}&page=${pageNum}`,
-        ];
-      };
-
-      const buildTvQuery = () => {
-        const gId = genreObj ? genreObj.tvId || genreObj.id : "all";
-        const lang =
-          prefs.category === "anime"
-            ? "&with_original_language=ja"
-            : langQueryParam;
-        const tvSort = sortObj.tvSort || sortObj.id;
-        if (isCc) {
-          const animeGenre = prefs.category === "anime" ? "&with_genres=16" : "";
-          return `/discover/tv?include_adult=true&with_keywords=${ccKeywords}&sort_by=${tvSort}&vote_count.gte=${minVotes}${ratingParam}${animeGenre}${lang}&page=${pageNum}`;
-        }
-        const g =
-          prefs.category === "anime"
-            ? gId !== "all" && gId !== "16"
-              ? `16,${gId}`
-              : "16"
-            : gId !== "all"
-              ? gId
-              : "";
-        const gParam = g ? `&with_genres=${g}` : "";
-        return `/discover/tv?sort_by=${tvSort}&vote_count.gte=${minVotes}${ratingParam}${gParam}${lang}&page=${pageNum}`;
-      };
-
-      const movieReqs = () =>
-        buildMovieQueries().map((q) =>
-          tmdbFetch(q, apiKey).then((d) => ({
-            items: (d.results || []).map((i) => ({ ...i, media_type: "movie" })),
-            totalPages: Math.min(d.total_pages || 1, 500),
-            totalResults: d.total_results || 0,
-          })),
-        );
-      const tvReq = () =>
-        tmdbFetch(buildTvQuery(), apiKey).then((d) => ({
-          items: (d.results || []).map((i) => ({ ...i, media_type: "tv" })),
-          totalPages: Math.min(d.total_pages || 1, 500),
-          totalResults: d.total_results || 0,
-        }));
-
-      const reqs =
-        prefs.category === "movie"
-          ? movieReqs()
-          : prefs.category === "tv"
-            ? [tvReq()]
-            : [...movieReqs(), tvReq()];
-
-      const pages = await Promise.all(reqs);
-      const arrays = pages.map((p) => p.items);
-      const merged = [];
-      const seen = new Set();
-      const max = Math.max(...arrays.map((a) => a.length), 0);
-      for (let i = 0; i < max; i++) {
-        for (const arr of arrays) {
-          const item = arr[i];
-          if (!item) continue;
-          const k = `${item.media_type}_${item.id}`;
-          if (seen.has(k)) continue;
-          seen.add(k);
-          merged.push(item);
-        }
-      }
-      const hasMore = pages.some((p) => pageNum < p.totalPages);
-      const maxTotal = pages.reduce((acc, p) => Math.max(acc, p.totalResults), 0);
-      return {
-        items: merged.filter((item) => !itemRestricted(item)),
-        hasMore,
-        totalResults: maxTotal,
-      };
-    },
-    [
-      apiKey,
-      prefs.category,
-      prefs.genreId,
-      prefs.sortBy,
-      prefs.minRating,
-      langQueryParam,
-      itemRestricted,
-    ],
-  );
-
-  // Live TMDB Discover query whenever filters are active (also honors preferredLanguages)
-  useEffect(() => {
-    const gen = ++discoverGenRef.current;
-    if (!apiKey || offline || !isFiltered) {
-      setDiscoverItems([]);
-      setDiscoverPage(1);
-      setDiscoverHasMore(false);
-      setDiscoverTotalResults(0);
-      setDiscoverLoading(false);
-      setDiscoverLoadingMore(false);
-      return;
-    }
-    setDiscoverLoading(true);
-    setDiscoverLoadingMore(false);
-    setDiscoverPage(1);
-
-    fetchDiscoverPage(1)
-      .then((res) => {
-        if (discoverGenRef.current !== gen) return;
-        setDiscoverItems(res.items);
-        setDiscoverHasMore(res.hasMore);
-        setDiscoverTotalResults(res.totalResults);
-      })
-      .catch(() => {
-        if (discoverGenRef.current !== gen) return;
-        setDiscoverItems([]);
-        setDiscoverHasMore(false);
-        setDiscoverTotalResults(0);
-      })
-      .finally(() => {
-        if (discoverGenRef.current === gen) setDiscoverLoading(false);
-      });
-  }, [apiKey, offline, isFiltered, fetchDiscoverPage]);
-
-  const loadMoreDiscover = useCallback(() => {
-    if (!apiKey || offline || !isFiltered || discoverLoading || discoverLoadingMore || !discoverHasMore) {
-      return;
-    }
-    const gen = discoverGenRef.current;
-    const nextPage = discoverPage + 1;
-    setDiscoverLoadingMore(true);
-    fetchDiscoverPage(nextPage)
-      .then((res) => {
-        if (discoverGenRef.current !== gen) return;
-        setDiscoverItems((prev) => {
-          const seen = new Set(prev.map((i) => `${i.media_type}_${i.id}`));
-          const added = res.items.filter((i) => {
-            const k = `${i.media_type}_${i.id}`;
-            if (seen.has(k)) return false;
-            seen.add(k);
-            return true;
-          });
-          return added.length > 0 ? [...prev, ...added] : prev;
-        });
-        setDiscoverPage(nextPage);
-        setDiscoverHasMore(res.hasMore);
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (discoverGenRef.current === gen) setDiscoverLoadingMore(false);
-      });
-  }, [
+  const {
+    isFiltered,
+    items: discoverItems,
+    loading: discoverLoading,
+    loadingMore: discoverLoadingMore,
+    hasMore: discoverHasMore,
+    totalResults: discoverTotalResults,
+    loadMore: loadMoreDiscover,
+    sentinelRef: discoverSentinelRef,
+  } = useDiscoverResults({
     apiKey,
     offline,
-    isFiltered,
-    discoverLoading,
-    discoverLoadingMore,
-    discoverHasMore,
-    discoverPage,
-    fetchDiscoverPage,
-  ]);
-
-  useEffect(() => {
-    if (!isFiltered || !discoverHasMore || discoverLoading) return;
-    const el = discoverSentinelRef.current;
-    if (!el || typeof IntersectionObserver === "undefined") return;
-    const obs = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting)) {
-          loadMoreDiscover();
-        }
-      },
-      { rootMargin: "320px" },
-    );
-    obs.observe(el);
-    return () => obs.disconnect();
-  }, [isFiltered, discoverHasMore, discoverLoading, loadMoreDiscover]);
+    prefs,
+    langQueryParam,
+    itemRestricted,
+  });
 
   const isLandscape = prefs.cardStyle === "landscape";
 
