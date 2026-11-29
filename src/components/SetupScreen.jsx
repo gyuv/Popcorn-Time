@@ -2,48 +2,10 @@ import { useState, useEffect, useRef } from "react";
 import { StreambertLogo, PlayIcon } from "./Icons";
 import { setGamepadFocus } from "../utils/gamepadSpatialNav";
 import { isAndroidTv, openExternalUrl } from "../utils/platform";
+import { validateTmdbToken, normalizeTmdbToken } from "../utils/api";
 
-const TMDB_BASE = "https://api.themoviedb.org/3";
 const BUILTIN_TMDB_TOKEN =
   "eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiIyOGM4ZGIwOTFiNzk5NjRmYzM4MGQ4NzRmNTU5NGU4NSIsIm5iZiI6MTc5NTQxNTA3NS4zNDA5OTk4LCJzdWIiOiI2YjAzZGMyM2Y1NzE3MzY1YTI1MTMyODMiLCJzY29wZXMiOlsiYXBpX3JlYWQiXSwidmVyc2lvbiI6MX0.a317oAhtSgQ3eMZ36yl2Coxa4zebzEtv5A5ZrcTr7H0";
-
-async function validateToken(token) {
-  // Step 1: Can we reach TMDB at all?
-  try {
-    const pingRes = await fetch(`${TMDB_BASE}/configuration`, {
-      headers: { Authorization: `Bearer ${token}` },
-      signal: AbortSignal.timeout(7000),
-    });
-
-    // TMDB is reachable — now check the response
-    if (pingRes.status === 401) {
-      return { ok: false, reason: "invalid_token" };
-    }
-    if (pingRes.status === 403) {
-      return { ok: false, reason: "forbidden" };
-    }
-    if (!pingRes.ok) {
-      return { ok: false, reason: "tmdb_error", status: pingRes.status };
-    }
-
-    // Step 2: Run a real content request to confirm full API access
-    const testRes = await fetch(`${TMDB_BASE}/trending/movie/week`, {
-      headers: { Authorization: `Bearer ${token}` },
-      signal: AbortSignal.timeout(7000),
-    });
-    if (!testRes.ok) {
-      return { ok: false, reason: "api_error", status: testRes.status };
-    }
-
-    return { ok: true };
-  } catch (err) {
-    if (err.name === "TimeoutError" || err.name === "AbortError") {
-      return { ok: false, reason: "timeout" };
-    }
-    // Network failure — TMDB not reachable
-    return { ok: false, reason: "unreachable" };
-  }
-}
 
 function errorMessage(reason, status) {
   switch (reason) {
@@ -110,14 +72,16 @@ export default function SetupScreen({ onSave, onSkip }) {
   }, []);
 
   const handleSubmit = async (overrideToken) => {
-    const token = (typeof overrideToken === "string" ? overrideToken : key).trim();
+    const token = normalizeTmdbToken(
+      typeof overrideToken === "string" ? overrideToken : key,
+    );
     if (!token) return;
     setChecking(true);
     setError(null);
-    const result = await validateToken(token);
+    const result = await validateTmdbToken(token);
     setChecking(false);
     if (result.ok) {
-      onSave(token);
+      onSave(result.token || token);
     } else {
       setError(errorMessage(result.reason, result.status));
     }

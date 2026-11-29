@@ -1,5 +1,124 @@
-const TMDB_BASE = "https://api.themoviedb.org/3";
+const TMDB_HOSTS = [
+  "https://api.themoviedb.org/3",
+  "https://api.tmdb.org/3",
+];
 const IMG_BASE = "https://image.tmdb.org/t/p";
+
+let _activeTmdbHost = (() => {
+  try {
+    const saved = sessionStorage.getItem("streambert_tmdbHost");
+    if (saved && TMDB_HOSTS.includes(saved)) return saved;
+  } catch {}
+  return TMDB_HOSTS[0];
+})();
+
+function _setActiveTmdbHost(host) {
+  _activeTmdbHost = host;
+  try {
+    sessionStorage.setItem("streambert_tmdbHost", host);
+  } catch {}
+}
+
+function _orderedTmdbHosts() {
+  return [_activeTmdbHost, ...TMDB_HOSTS.filter((h) => h !== _activeTmdbHost)];
+}
+
+export function normalizeTmdbToken(raw) {
+  return String(raw || "")
+    .trim()
+    .replace(/^Bearer\s+/i, "")
+    .trim();
+}
+
+function _isV3ApiKey(token) {
+  return Boolean(token && !token.includes(".") && /^[a-f0-9]{32}$/i.test(token));
+}
+
+async function _fetchWithTimeout(url, options = {}, timeoutMs = 15000, externalSignal = null) {
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      clearTimeout(timer);
+      const abortErr = new Error("Aborted");
+      abortErr.name = "AbortError";
+      throw abortErr;
+    }
+    externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+  }
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } catch (err) {
+    if (timedOut) {
+      const te = new Error("Request timed out");
+      te.name = "TimeoutError";
+      throw te;
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+    if (externalSignal) {
+      externalSignal.removeEventListener("abort", onExternalAbort);
+    }
+  }
+}
+
+function _tmdbRequest(base, path, rawToken, timeoutMs = 15000, externalSignal = null) {
+  const token = normalizeTmdbToken(rawToken);
+  if (_isV3ApiKey(token)) {
+    const sep = path.includes("?") ? "&" : "?";
+    return _fetchWithTimeout(
+      `${base}${path}${sep}api_key=${encodeURIComponent(token)}`,
+      {},
+      timeoutMs,
+      externalSignal,
+    );
+  }
+  return _fetchWithTimeout(
+    `${base}${path}`,
+    { headers: { Authorization: `Bearer ${token}` } },
+    timeoutMs,
+    externalSignal,
+  );
+}
+
+/**
+ * Validate a TMDB token against official TMDB hosts in parallel so ISP throttling
+ * or slow routing on api.themoviedb.org fails over automatically to api.tmdb.org.
+ */
+export async function validateTmdbToken(rawToken, { signal = null, timeoutMs = 16000 } = {}) {
+  const token = normalizeTmdbToken(rawToken);
+  if (!token) return { ok: false, reason: "invalid_token" };
+
+  const hosts = _orderedTmdbHosts();
+  const checkHost = async (base) => {
+    const res = await _tmdbRequest(base, "/configuration", token, timeoutMs, signal);
+    return { base, res };
+  };
+
+  try {
+    const { base, res } = await Promise.any(hosts.map(checkHost));
+    if (res.status === 401) return { ok: false, reason: "invalid_token" };
+    if (res.status === 403) return { ok: false, reason: "forbidden" };
+    if (!res.ok) return { ok: false, reason: "tmdb_error", status: res.status };
+    _setActiveTmdbHost(base);
+    return { ok: true, token };
+  } catch (aggErr) {
+    const errs = Array.isArray(aggErr?.errors) ? aggErr.errors : [aggErr];
+    if (signal?.aborted || errs.some((e) => e?.name === "AbortError")) {
+      return { ok: false, reason: "aborted" };
+    }
+    if (errs.some((e) => e?.name === "TimeoutError")) {
+      return { ok: false, reason: "timeout" };
+    }
+    return { ok: false, reason: "unreachable" };
+  }
+}
 
 // ── TMDB metadata language ────────────────────────────────────────────────────
 // Read lazily from localStorage so it always reflects the current setting.
@@ -69,7 +188,7 @@ function _releaseSlot() {
   }
 }
 
-export const tmdbFetch = async (path, apiKey) => {
+export const tmdbFetch = async (path, apiKey, opts = {}) => {
   const localizedPath = withLanguage(path);
   const cacheKey = `${apiKey}|${localizedPath}`;
   const cached = _tmdbCache.get(cacheKey);
@@ -79,18 +198,26 @@ export const tmdbFetch = async (path, apiKey) => {
 
   let res;
   try {
-    res = await fetch(`${TMDB_BASE}${localizedPath}`, {
-      headers: { Authorization: `Bearer ${apiKey}` },
-    });
-  } catch {
+    const hosts = _orderedTmdbHosts();
+    let lastErr;
+    for (let idx = 0; idx < hosts.length; idx++) {
+      const base = hosts[idx];
+      const timeoutMs = idx === 0 && hosts.length > 1 ? 7000 : 15000;
+      try {
+        res = await _tmdbRequest(base, localizedPath, apiKey, timeoutMs, opts?.signal || null);
+        if (base !== _activeTmdbHost) _setActiveTmdbHost(base);
+        break;
+      } catch (err) {
+        lastErr = err;
+        if (opts?.signal?.aborted) throw err;
+      }
+    }
+    if (!res) throw lastErr || new Error("TMDB unreachable");
+  } catch (err) {
     _releaseSlot();
+    if (opts?.signal?.aborted || err?.name === "AbortError") throw err;
     _onUnreachable?.();
     throw new Error("TMDB unreachable");
-  } finally {
-    // releaseSlot is called in the catch above for network errors;
-    // for successful responses it is called immediately below, before
-    // parsing, so the slot is held only during the actual in-flight
-    // request, not during res.json().
   }
 
   _releaseSlot();

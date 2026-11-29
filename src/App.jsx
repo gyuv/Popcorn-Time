@@ -18,7 +18,7 @@ import {
   ACCENT_PRESETS,
 } from "./utils/appearance";
 import { collectBackupData } from "./utils/backup";
-import { tmdbFetch, setApiErrorHandlers, imgUrl } from "./utils/api";
+import { tmdbFetch, setApiErrorHandlers, imgUrl, validateTmdbToken } from "./utils/api";
 import { clearAppCaches } from "./utils/storage";
 import {
   readDiscordRpcSettings,
@@ -490,19 +490,15 @@ export default function App() {
     }
     setApiKeyStatus("checking");
     const controller = new AbortController();
-    fetch("https://api.themoviedb.org/3/configuration", {
-      headers: { Authorization: `Bearer ${apiKey}` },
-      signal: controller.signal,
-    })
-      .then((res) => {
-        if (res.status === 401 || res.status === 403)
-          setApiKeyStatus("invalid_token");
-        else setApiKeyStatus("ok");
-      })
-      .catch((err) => {
-        if (err.name === "AbortError") return;
+    validateTmdbToken(apiKey, { signal: controller.signal }).then((res) => {
+      if (res.reason === "aborted") return;
+      if (res.ok) setApiKeyStatus("ok");
+      else if (res.reason === "invalid_token" || res.reason === "forbidden") {
+        setApiKeyStatus("invalid_token");
+      } else {
         setApiKeyStatus("unreachable");
-      });
+      }
+    });
     return () => controller.abort();
   }, [apiKey]);
 
