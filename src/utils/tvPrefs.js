@@ -88,6 +88,7 @@ export const DEFAULT_TV_PREFS = {
     trendingMovies: true,
     trendingTV: true,
     anime: true,
+    latestMovies: true,
     topRated: true,
     recommended: true,
   },

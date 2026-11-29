@@ -99,6 +99,7 @@ export default function TvHomeView({
   const [langMovies, setLangMovies] = useState(null);
   const [langTV, setLangTV] = useState(null);
   const [langTopRated, setLangTopRated] = useState(null);
+  const [latestMovies, setLatestMovies] = useState([]);
   const [discoverItems, setDiscoverItems] = useState([]);
   const [discoverLoading, setDiscoverLoading] = useState(false);
   const [discoverLoadingMore, setDiscoverLoadingMore] = useState(false);
@@ -164,6 +165,31 @@ export default function TvHomeView({
         setLangMovies(movies);
         setLangTV(tv);
         setLangTopRated(topM);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [apiKey, offline, langQueryParam, selectedLangs.length]);
+
+  // Fetch Latest Movies (respects preferred content languages)
+  useEffect(() => {
+    if (!apiKey || offline) return;
+    let cancelled = false;
+    const now = new Date();
+    const todayLocal = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    const minVotes = selectedLangs.length > 0 ? 3 : 20;
+    tmdbFetch(
+      `/discover/movie?sort_by=primary_release_date.desc&primary_release_date.lte=${todayLocal}&vote_count.gte=${minVotes}${langQueryParam}&page=1`,
+      apiKey,
+    )
+      .then((d) => {
+        if (cancelled) return;
+        const list = (d.results || [])
+          .filter((m) => m.poster_path)
+          .slice(0, 14)
+          .map((m) => ({ ...m, media_type: "movie" }));
+        setLatestMovies(list);
       })
       .catch(() => {});
     return () => {
@@ -973,6 +999,15 @@ export default function TvHomeView({
             )}
           {prefs.showRows.anime &&
             renderShelf("anime", "Anime Spotlight", animeItems)}
+          {prefs.showRows.latestMovies !== false &&
+            latestMovies.length > 0 &&
+            renderShelf(
+              "latestMovies",
+              langBadgeLabel
+                ? `Latest Movies · ${langBadgeLabel}`
+                : "Latest Movies",
+              latestMovies,
+            )}
           {prefs.showRows.recommended &&
             renderShelf("recommended", "Recommended for You", recommendedItems)}
           {prefs.showRows.topRated &&

@@ -23,6 +23,7 @@ const ROW_LABELS = [
   { id: "trendingMovies", label: "Trending Movies" },
   { id: "trendingTV", label: "Trending Series" },
   { id: "anime", label: "Anime Spotlight" },
+  { id: "latestMovies", label: "Latest Movies" },
   { id: "topRated", label: "Top Rated" },
   { id: "recommended", label: "Recommended for You" },
 ];
