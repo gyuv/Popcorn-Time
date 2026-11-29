@@ -452,6 +452,59 @@ class MainActivity : AppCompatActivity() {
         updateTrackMenuFocusVisuals()
     }
 
+    private val vidriftDomHelperJs = """
+        window.__ptVidriftDomSet = function(kind, val) {
+          var vStr = String(val);
+          var i, list;
+          if (kind === 'subtitle') {
+            try { localStorage.setItem('vidrift:sub-lang', vStr); } catch(e) {}
+            list = document.querySelectorAll('#subtitlesPanel [data-sub]');
+            for (i = 0; i < list.length; i++) {
+              if (list[i].getAttribute('data-sub') === vStr) { list[i].click(); return true; }
+            }
+          } else if (kind === 'audio') {
+            list = document.querySelectorAll('#settingsPanel [data-audio]');
+            for (i = 0; i < list.length; i++) {
+              if (list[i].getAttribute('data-audio') === vStr) { list[i].click(); return true; }
+            }
+          } else if (kind === 'quality') {
+            list = document.querySelectorAll('#settingsPanel [data-quality]');
+            for (i = 0; i < list.length; i++) {
+              if (list[i].getAttribute('data-quality') === vStr) { list[i].click(); return true; }
+            }
+          } else if (kind === 'server') {
+            list = document.querySelectorAll('#serverPanel [data-provider], #prerollRail [data-provider]');
+            for (i = 0; i < list.length; i++) {
+              if (list[i].getAttribute('data-provider') === vStr) { list[i].click(); return true; }
+            }
+          }
+          var btnId = (kind === 'audio' || kind === 'subtitle') ? 'lbSubs' : 'lbQuality';
+          var attr = kind === 'audio' ? 'data-a' : kind === 'subtitle' ? 'data-s' : kind === 'quality' ? 'data-q' : kind === 'server' ? 'data-p' : 'data-i';
+          var menuBtn = document.getElementById(btnId);
+          if (menuBtn) {
+            var st = document.getElementById('__pt_hide_lb');
+            if (!st) {
+              st = document.createElement('style');
+              st.id = '__pt_hide_lb';
+              st.textContent = '.lb-menu.pt-hide{opacity:0!important;pointer-events:none!important;transition:none!important;}';
+              (document.head || document.documentElement).appendChild(st);
+            }
+            var menus = document.querySelectorAll('.lb-menu');
+            for (i = 0; i < menus.length; i++) menus[i].classList.add('pt-hide');
+            if (!menuBtn.classList.contains('active')) menuBtn.click();
+            var picked = false;
+            var items = document.querySelectorAll('.lb-menu [' + attr + ']');
+            for (i = 0; i < items.length; i++) {
+              if (items[i].getAttribute(attr) === vStr) { items[i].click(); picked = true; break; }
+            }
+            if (menuBtn.classList.contains('active')) menuBtn.click();
+            for (i = 0; i < menus.length; i++) menus[i].classList.remove('pt-hide');
+            if (picked) return true;
+          }
+          return false;
+        };
+    """.trimIndent()
+
     private fun applyTrackSelection(kind: String, mode: String, value: String, label: String) {
         val qVal = JSONObject.quote(value)
         val qLbl = JSONObject.quote(label)
@@ -468,7 +521,10 @@ class MainActivity : AppCompatActivity() {
                     }
                   } catch(e) {}
                   if (${JSONObject.quote(mode)} === 'vidrift') {
-                    window.postMessage({ type: 'vidrift:set', audio: $qVal }, '*');
+                    $vidriftDomHelperJs
+                    if (!window.__ptVidriftDomSet('audio', $qVal)) {
+                      window.postMessage({ type: 'vidrift:set', audio: $qVal }, '*');
+                    }
                   } else {
                     var v = $findVideoJs;
                     var idx = parseInt($qVal, 10);
@@ -481,25 +537,37 @@ class MainActivity : AppCompatActivity() {
             "source" -> """
                 (function(){
                   window.__ptUserAudioPicked = true;
-                  window.postMessage({ type: 'vidrift:set', source: $qVal }, '*');
+                  $vidriftDomHelperJs
+                  if (!window.__ptVidriftDomSet('source', $qVal)) {
+                    window.postMessage({ type: 'vidrift:set', source: $qVal }, '*');
+                  }
                 })();
             """.trimIndent()
             "server" -> """
                 (function(){
                   window.__ptUserServerPicked = true;
-                  window.postMessage({ type: 'vidrift:set', server: $qVal }, '*');
+                  $vidriftDomHelperJs
+                  if (!window.__ptVidriftDomSet('server', $qVal)) {
+                    window.postMessage({ type: 'vidrift:set', server: $qVal }, '*');
+                  }
                 })();
             """.trimIndent()
             "quality" -> """
                 (function(){
                   window.__ptUserQualityPicked = true;
-                  window.postMessage({ type: 'vidrift:set', quality: $qVal }, '*');
+                  $vidriftDomHelperJs
+                  if (!window.__ptVidriftDomSet('quality', $qVal)) {
+                    window.postMessage({ type: 'vidrift:set', quality: $qVal }, '*');
+                  }
                 })();
             """.trimIndent()
             else -> """
                 (function(){
                   if (${JSONObject.quote(mode)} === 'vidrift') {
-                    window.postMessage({ type: 'vidrift:set', subtitle: $qVal }, '*');
+                    $vidriftDomHelperJs
+                    if (!window.__ptVidriftDomSet('subtitle', $qVal)) {
+                      window.postMessage({ type: 'vidrift:set', subtitle: $qVal }, '*');
+                    }
                   } else {
                     var v = $findVideoJs;
                     var val = $qVal;
@@ -831,7 +899,8 @@ class MainActivity : AppCompatActivity() {
             request: WebResourceRequest
         ): WebResourceResponse? {
             val url = request.url.toString()
-            if (AdBlocker.isBlocked(url)) {
+            val isSubRequest = url.contains(".vtt") || url.contains(".srt")
+            if (!isSubRequest && AdBlocker.isBlocked(url)) {
                 val rec = AdBlocker.recordBlocked(this@MainActivity, url)
                 if (rec != null) {
                     val batch = JSONObject()
@@ -1003,6 +1072,7 @@ class MainActivity : AppCompatActivity() {
                   var lastSentVal = null;
                   var lastSentSourceVal = null;
                   var appliedQualityKey = null;
+                  $vidriftDomHelperJs
                   function onMsg(ev) {
                     var d = ev && ev.data;
                     if (!d || d.type !== 'vidrift:state') return;
@@ -1017,7 +1087,9 @@ class MainActivity : AppCompatActivity() {
                           var targetVal = (item && item.value != null) ? String(item.value) : String(idx);
                           if (String(d.audio) !== targetVal && lastSentVal !== targetVal) {
                             lastSentVal = targetVal;
-                            window.postMessage({ type: 'vidrift:set', audio: targetVal }, '*');
+                            if (!window.__ptVidriftDomSet('audio', targetVal)) {
+                              window.postMessage({ type: 'vidrift:set', audio: targetVal }, '*');
+                            }
                           }
                         }
                       } else {
@@ -1031,7 +1103,9 @@ class MainActivity : AppCompatActivity() {
                             var sVal = (sItem && sItem.value != null) ? String(sItem.value) : String(sIdx);
                             if (String(d.source) !== sVal && lastSentSourceVal !== sVal) {
                               lastSentSourceVal = sVal;
-                              window.postMessage({ type: 'vidrift:set', source: sVal }, '*');
+                              if (!window.__ptVidriftDomSet('source', sVal)) {
+                                window.postMessage({ type: 'vidrift:set', source: sVal }, '*');
+                              }
                             }
                           }
                         }
@@ -1045,7 +1119,9 @@ class MainActivity : AppCompatActivity() {
                         if (appliedQualityKey !== streamKey) {
                           appliedQualityKey = streamKey;
                           if (String(d.quality || '').toLowerCase() !== bestQual.toLowerCase()) {
-                            window.postMessage({ type: 'vidrift:set', quality: bestQual }, '*');
+                            if (!window.__ptVidriftDomSet('quality', bestQual)) {
+                              window.postMessage({ type: 'vidrift:set', quality: bestQual }, '*');
+                            }
                           }
                         }
                       }

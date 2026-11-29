@@ -240,7 +240,8 @@ class MainActivity : AppCompatActivity() {
             request: WebResourceRequest
         ): WebResourceResponse? {
             val url = request.url.toString()
-            if (AdBlocker.isBlocked(url)) {
+            val isSubRequest = url.contains(".vtt") || url.contains(".srt")
+            if (!isSubRequest && AdBlocker.isBlocked(url)) {
                 val rec = AdBlocker.recordBlocked(this@MainActivity, url)
                 if (rec != null) {
                     val batch = JSONObject()
@@ -412,6 +413,45 @@ class MainActivity : AppCompatActivity() {
                   var lastSentVal = null;
                   var lastSentSourceVal = null;
                   var appliedQualityKey = null;
+                  function vidriftDomSet(kind, val) {
+                    var vStr = String(val);
+                    var i, list;
+                    if (kind === 'audio') {
+                      list = document.querySelectorAll('#settingsPanel [data-audio]');
+                      for (i = 0; i < list.length; i++) {
+                        if (list[i].getAttribute('data-audio') === vStr) { list[i].click(); return true; }
+                      }
+                    } else if (kind === 'quality') {
+                      list = document.querySelectorAll('#settingsPanel [data-quality]');
+                      for (i = 0; i < list.length; i++) {
+                        if (list[i].getAttribute('data-quality') === vStr) { list[i].click(); return true; }
+                      }
+                    }
+                    var btnId = kind === 'audio' ? 'lbSubs' : 'lbQuality';
+                    var attr = kind === 'audio' ? 'data-a' : kind === 'quality' ? 'data-q' : 'data-i';
+                    var menuBtn = document.getElementById(btnId);
+                    if (menuBtn) {
+                      var st = document.getElementById('__pt_hide_lb');
+                      if (!st) {
+                        st = document.createElement('style');
+                        st.id = '__pt_hide_lb';
+                        st.textContent = '.lb-menu.pt-hide{opacity:0!important;pointer-events:none!important;transition:none!important;}';
+                        (document.head || document.documentElement).appendChild(st);
+                      }
+                      var menus = document.querySelectorAll('.lb-menu');
+                      for (i = 0; i < menus.length; i++) menus[i].classList.add('pt-hide');
+                      if (!menuBtn.classList.contains('active')) menuBtn.click();
+                      var picked = false;
+                      var items = document.querySelectorAll('.lb-menu [' + attr + ']');
+                      for (i = 0; i < items.length; i++) {
+                        if (items[i].getAttribute(attr) === vStr) { items[i].click(); picked = true; break; }
+                      }
+                      if (menuBtn.classList.contains('active')) menuBtn.click();
+                      for (i = 0; i < menus.length; i++) menus[i].classList.remove('pt-hide');
+                      if (picked) return true;
+                    }
+                    return false;
+                  }
                   function onMsg(ev) {
                     var d = ev && ev.data;
                     if (!d || d.type !== 'vidrift:state') return;
@@ -426,7 +466,9 @@ class MainActivity : AppCompatActivity() {
                           var targetVal = (item && item.value != null) ? String(item.value) : String(idx);
                           if (String(d.audio) !== targetVal && lastSentVal !== targetVal) {
                             lastSentVal = targetVal;
-                            window.postMessage({ type: 'vidrift:set', audio: targetVal }, '*');
+                            if (!vidriftDomSet('audio', targetVal)) {
+                              window.postMessage({ type: 'vidrift:set', audio: targetVal }, '*');
+                            }
                           }
                         }
                       } else {
@@ -440,7 +482,9 @@ class MainActivity : AppCompatActivity() {
                             var sVal = (sItem && sItem.value != null) ? String(sItem.value) : String(sIdx);
                             if (String(d.source) !== sVal && lastSentSourceVal !== sVal) {
                               lastSentSourceVal = sVal;
-                              window.postMessage({ type: 'vidrift:set', source: sVal }, '*');
+                              if (!vidriftDomSet('source', sVal)) {
+                                window.postMessage({ type: 'vidrift:set', source: sVal }, '*');
+                              }
                             }
                           }
                         }
@@ -454,7 +498,9 @@ class MainActivity : AppCompatActivity() {
                         if (appliedQualityKey !== streamKey) {
                           appliedQualityKey = streamKey;
                           if (String(d.quality || '').toLowerCase() !== bestQual.toLowerCase()) {
-                            window.postMessage({ type: 'vidrift:set', quality: bestQual }, '*');
+                            if (!vidriftDomSet('quality', bestQual)) {
+                              window.postMessage({ type: 'vidrift:set', quality: bestQual }, '*');
+                            }
                           }
                         }
                       }

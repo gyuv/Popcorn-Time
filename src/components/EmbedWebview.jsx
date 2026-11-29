@@ -146,7 +146,15 @@ const WebEmbedIframe = forwardRef(function WebEmbedIframe(
     const onMsg = (ev) => {
       if (ev.origin !== targetOrigin) return;
       const d = ev.data;
-      if (!d || d.type !== "vidrift:state") return;
+      if (!d) return;
+      if (d.type === "vidrift:command-error" && d.reason === "click-required") {
+        appliedAudio = false;
+        lastAudioSent = null;
+        lastSourceSent = null;
+        appliedQualityKey = null;
+        return;
+      }
+      if (d.type !== "vidrift:state") return;
 
       if (!appliedAudio) {
         const audios = Array.isArray(d.audios) ? d.audios : [];
