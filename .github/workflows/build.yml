@@ -113,14 +113,40 @@ jobs:
             dist/*.dmg
             dist/*.zip
 
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install Linux packaging tools
+        run: sudo apt-get update && sudo apt-get install -y rpm xz-utils
+      - run: npm ci
+      - run: npm run dist:linux
+      - uses: actions/upload-artifact@v4
+        with:
+          name: popcorn-time-linux
+          path: |
+            dist/*.AppImage
+            dist/*.deb
+            dist/*.rpm
+            dist/*.pacman
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [android-tv, android-mobile, windows, mac]
+    needs: [android-tv, android-mobile, windows, mac, linux]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
           path: out
+          pattern: popcorn-time-*
+          merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
-          files: 'out/**/*'
+          name: Popcorn-Time ${{ github.ref_name }}
+          generate_release_notes: true
+          make_latest: true
+          files: 'out/*'
