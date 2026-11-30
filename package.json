@@ -2,6 +2,11 @@
   "name": "popcorn-time",
   "version": "2.7.1",
   "description": "Popcorn-Time — Cross-platform Streaming App (Web, Desktop, Android TV & Mobile)",
+  "homepage": "https://github.com/gyuv/Popcorn-Time",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/gyuv/Popcorn-Time.git"
+  },
   "author": {
     "name": "gyuv",
     "email": "yraj470@gmail.com"
