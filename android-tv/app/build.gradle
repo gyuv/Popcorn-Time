@@ -11,8 +11,8 @@ android {
         applicationId 'com.popcorntime.streambert'
         minSdk 26
         targetSdk 34
-        versionCode 20702
-        versionName '2.7.2'
+        versionCode 20703
+        versionName '2.7.3'
     }
 
     buildTypes {

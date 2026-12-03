@@ -163,7 +163,7 @@
     // App info
     getAppVersion: async () => {
       const fallback =
-        typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "2.7.2";
+        typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "2.7.3";
       try {
         return bridge.getAppVersion() || fallback;
       } catch {

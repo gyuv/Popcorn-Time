@@ -153,12 +153,6 @@ export default function App() {
     };
   }, [page, selected?.id]);
 
-  useEffect(() => {
-    if (!isAndroidTv()) return;
-    const t = setTimeout(() => ensureInitialFocus(), 120);
-    return () => clearTimeout(t);
-  }, [showSearch, showPrefs, showIosGuide, showUpdateModal]);
-
   // Navigation history stack for Ctrl+Z back navigation
   const [navStack, setNavStack] = useState([]);
 
@@ -176,6 +170,12 @@ export default function App() {
   const [toast, setToast] = useState(null);
   const [updateBanner, setUpdateBanner] = useState(null);
   const [showUpdateModal, setShowUpdateModal] = useState(false);
+
+  useEffect(() => {
+    if (!isAndroidTv()) return;
+    const t = setTimeout(() => ensureInitialFocus(), 120);
+    return () => clearTimeout(t);
+  }, [showSearch, showPrefs, showIosGuide, showUpdateModal]);
   // null | "checking" | { entries: object[] } | "none"
   const [episodeCheckStatus, setEpisodeCheckStatus] = useState(null);
   const episodeDismissTimerRef = useRef(null);
