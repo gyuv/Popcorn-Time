@@ -1,14 +1,14 @@
 // ── App Update Utilities ──────────────────────────────────────────────────────
 // Centralised update-check logic. Imported by both App.jsx and SettingsPage.jsx.
 //
-// Supports multiple release sources (GitHub + Codeberg).
+// Binary updates are fetched strictly from Popcorn-Time's own releases so
+// desktop/Android builds never overwrite Popcorn-Time with vanilla Streambert.
+// Upstream Streambert is tracked separately via GitHub Actions.
 
 export const GITHUB_REPO = "gyuv/Popcorn-Time";
-export const CODEBERG_REPO = "truelockmc/streambert";
+export const UPSTREAM_REPO = "truelockmc/streambert";
 
 // ── Source registry ───────────────────────────────────────────────────────────
-// Each entry just describes *where* to fetch from and how to build the
-// "view release" URL. The actual fetch/parse/compare code below is shared.
 export const UPDATE_SOURCES = {
   github: {
     id: "github",
@@ -16,13 +16,6 @@ export const UPDATE_SOURCES = {
     apiUrl: `https://api.github.com/repos/${GITHUB_REPO}/releases?per_page=10`,
     headers: { Accept: "application/vnd.github+json" },
     fallbackUrl: `https://github.com/${GITHUB_REPO}/releases/latest`,
-  },
-  codeberg: {
-    id: "codeberg",
-    label: "Codeberg",
-    apiUrl: `https://codeberg.org/api/v1/repos/${CODEBERG_REPO}/releases?limit=10`,
-    headers: { Accept: "application/json" },
-    fallbackUrl: `https://codeberg.org/${CODEBERG_REPO}/releases`,
   },
 };
 
@@ -44,21 +37,29 @@ export function semverGt(a, b) {
   return false;
 }
 
-// Fetch current app version fresh each time, avoids race condition
-async function getCurrentVersion() {
+// Fetch current app version fresh each time, falling back to the Vite build
+// version on Web / iOS PWA where window.electron is not present.
+export async function getCurrentVersion() {
   if (typeof window !== "undefined" && window.electron?.getAppVersion) {
-    return window.electron.getAppVersion();
+    try {
+      const v = await window.electron.getAppVersion();
+      if (v) return v;
+    } catch {
+      // fall through to build-time version
+    }
   }
-  return "0.0.0";
+  return typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "0.0.0";
 }
 
 /**
- * Check for updates against a given source ("github" | "codeberg").
- * Same logic, same validation, regardless of source, only the API
- * endpoint and headers differ (see UPDATE_SOURCES above).
+ * Check for updates against a given source (currently "github").
+ * Unknown/legacy stored sources (e.g. "codeberg") fall back to DEFAULT_UPDATE_SOURCE.
  */
 export async function checkForUpdates(source = DEFAULT_UPDATE_SOURCE) {
-  const cfg = UPDATE_SOURCES[source];
+  const resolvedSource = UPDATE_SOURCES[source]
+    ? source
+    : DEFAULT_UPDATE_SOURCE;
+  const cfg = UPDATE_SOURCES[resolvedSource];
   if (!cfg) throw new Error(`Unknown update source: ${source}`);
 
   const currentVersion = await getCurrentVersion();
@@ -81,7 +82,7 @@ export async function checkForUpdates(source = DEFAULT_UPDATE_SOURCE) {
   const currentParts = normaliseVersion(currentVersion);
   const url = data.html_url || cfg.fallbackUrl;
 
-  // Map release assets to install formats.
+  // Map release assets to install formats (keeping Mobile and TV APKs separate).
   const assets = {};
   for (const asset of data.assets || []) {
     const name = (asset.name || "").toLowerCase();
@@ -91,7 +92,11 @@ export async function checkForUpdates(source = DEFAULT_UPDATE_SOURCE) {
     else if (name.endsWith(".exe")) assets.exe = downloadUrl;
     else if (name.endsWith(".pacman")) assets.pacman = downloadUrl;
     else if (name.endsWith(".dmg")) assets.dmg = downloadUrl;
-    else if (name.endsWith(".apk")) assets.apk = downloadUrl;
+    else if (name.endsWith(".apk")) {
+      if (name.includes("mobile")) assets.apk_mobile = downloadUrl;
+      else if (name.includes("tv")) assets.apk_tv = downloadUrl;
+      else assets.apk = downloadUrl;
+    }
   }
 
   return {
@@ -108,28 +113,29 @@ export async function checkForUpdates(source = DEFAULT_UPDATE_SOURCE) {
 
 /**
  * Like checkForUpdates(), but if the chosen source fails (network error,
- * repo gone, API down) it automatically retries with the other source.
- * The result includes `usedFallback: true` when that happened so the UI
- * can optionally show a notice.
+ * repo gone, API down) it automatically retries any other configured sources.
  */
 export async function checkForUpdatesWithFallback(
   source = DEFAULT_UPDATE_SOURCE,
 ) {
+  const resolvedSource = UPDATE_SOURCES[source]
+    ? source
+    : DEFAULT_UPDATE_SOURCE;
   try {
-    const result = await checkForUpdates(source);
+    const result = await checkForUpdates(resolvedSource);
     return { ...result, usedFallback: false };
   } catch (primaryErr) {
-    // Try every other source in order
-    const fallbacks = Object.keys(UPDATE_SOURCES).filter((s) => s !== source);
+    const fallbacks = Object.keys(UPDATE_SOURCES).filter(
+      (s) => s !== resolvedSource,
+    );
     for (const fallback of fallbacks) {
       try {
         const result = await checkForUpdates(fallback);
-        return { ...result, usedFallback: true, fallbackFrom: source };
+        return { ...result, usedFallback: true, fallbackFrom: resolvedSource };
       } catch {
         // continue to next fallback
       }
     }
-    // All sources failed
     throw primaryErr;
   }
 }

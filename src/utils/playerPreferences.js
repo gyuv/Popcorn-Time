@@ -122,34 +122,6 @@ export function buildElectronEmbedInitScript(preferredLang = "tamil") {
       for(i=0;i<list.length;i++){ lbl=String(getter(list[i])||'').toLowerCase(); if(lbl.indexOf(secLow)>=0||rxSec.test(lbl)) return i; }
       return -1;
     }
-    function scoreQuality(q){
-      var v = String((q&&q.value!=null?q.value:(q&&q.height!=null?q.height:q))||'').trim();
-      var l = String((q&&(q.label||q.name||q.height))||v).trim();
-      var c = (l+' '+v).toLowerCase();
-      if(!v || /^auto$/i.test(v) || /\\bauto\\b/i.test(l)) return -1;
-      var h = q && Number(q.height);
-      if(h && isFinite(h) && h>=144) return h*1000000 + ((q&&(Number(q.bitrate)||Number(q.bandwidth)))||0);
-      if(/\\b4k\\b|\\buhd\\b|2160/.test(c)) return 2160000000;
-      if(/\\b2k\\b|\\bqhd\\b|1440/.test(c)) return 1440000000;
-      if(/\\bfhd\\b|full\\s*hd|1080/.test(c)) return 1080000000;
-      if(/\\bhd\\b|720/.test(c)) return 720000000;
-      var m = c.match(/\\b(\\d{3,4})\\s*p?\\b/);
-      if(m){ var r=Number(m[1]); if(r>=144&&r<=4320) return r*1000000; }
-      if(/original|source|max|ultra|best|highest/.test(c)) return 500000;
-      if(/\\bhigh\\b/.test(c)) return 400000;
-      if(/\\bmed(ium)?\\b/.test(c)) return 300000;
-      if(/\\blow\\b/.test(c)) return 100000;
-      return 1;
-    }
-    function pickBestQuality(list){
-      var best = null, bestScore = -1;
-      for(var i=0;i<list.length;i++){
-        var s = scoreQuality(list[i]);
-        if(s > bestScore){ bestScore = s; best = list[i]; }
-      }
-      if(!best) return null;
-      return (best && typeof best === 'object' && best.value != null) ? String(best.value) : String(best);
-    }
     function checkNative(){
       if(!window.__ptUserAudioPicked){
         var v = document.querySelector('video');
@@ -160,34 +132,18 @@ export function buildElectronEmbedInitScript(preferredLang = "tamil") {
           }
         }
       }
+      // Keep Adaptive Bitrate (Auto) active on HLS embeds so streams don't stall at fixed max bitrate.
       if(!window.__ptUserQualityPicked){
         try {
-          if(typeof window.jwplayer === 'function'){
-            var jwp = window.jwplayer();
-            var lvls = jwp && jwp.getQualityLevels && jwp.getQualityLevels();
-            if(Array.isArray(lvls) && lvls.length > 1 && jwp.getCurrentQuality && jwp.getCurrentQuality() === 0 && !window.__ptJwQualApplied){
-              var bq = -1, bs = -1;
-              for(var k=0;k<lvls.length;k++){ var sc = scoreQuality(lvls[k]); if(sc > bs){ bs = sc; bq = k; } }
-              if(bq >= 0){ window.__ptJwQualApplied = true; jwp.setCurrentQuality(bq); }
-            }
-          }
-        } catch(e) {}
-        try {
-          if(window.art && window.art.hls && Array.isArray(window.art.hls.levels) && window.art.hls.levels.length > 1 && !window.__ptArtQualApplied){
-            var ah = window.art.hls, bIdx = 0, bSc = -1;
-            for(var a=0;a<ah.levels.length;a++){
-              var lv = ah.levels[a];
-              var asc = ((lv.height||0)*1000000) + (lv.bitrate||0);
-              if(asc > bSc){ bSc = asc; bIdx = a; }
-            }
-            window.__ptArtQualApplied = true;
-            ah.startLevel = bIdx;
-            ah.currentLevel = bIdx;
+          if(window.art && window.art.hls && !window.__ptArtAbrSet){
+            window.__ptArtAbrSet = true;
+            window.art.hls.currentLevel = -1;
+            if('capLevelToPlayerSize' in window.art.hls) window.art.hls.capLevelToPlayerSize = true;
           }
         } catch(e) {}
       }
     }
-    var lastAudio = null, lastSource = null, appliedQualKey = null;
+    var lastAudio = null, lastSource = null;
     window.addEventListener('message', function(ev){
       var d = ev && ev.data;
       if(!d || d.type !== 'vidrift:state') return;
@@ -218,26 +174,13 @@ export function buildElectronEmbedInitScript(preferredLang = "tamil") {
           }
         }
       }
-      if(!window.__ptUserQualityPicked){
-        var qs = Array.isArray(d.qualities) ? d.qualities : [];
-        var bestVal = pickBestQuality(qs);
-        if(bestVal){
-          var streamKey = String(d.server||'')+'|'+String(d.source||'')+'|'+qs.length;
-          if(appliedQualKey !== streamKey){
-            appliedQualKey = streamKey;
-            if(String(d.quality||'').toLowerCase() !== bestVal.toLowerCase()){
-              window.postMessage({ type: 'vidrift:set', quality: bestVal }, '*');
-            }
-          }
-        }
-      }
     });
     checkNative();
     try { window.postMessage({ type: 'vidrift:get-state' }, '*'); } catch(e) {}
     var tries = 0;
     var timer = setInterval(function(){
       tries++;
-      if(tries > 18){ clearInterval(timer); return; }
+      if(window.__ptUserAudioPicked || tries > 18){ clearInterval(timer); return; }
       checkNative();
       try { window.postMessage({ type: 'vidrift:get-state' }, '*'); } catch(e) {}
     }, 1200);

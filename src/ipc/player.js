@@ -24,20 +24,12 @@ const TRUSTED_UPDATE_SOURCES = [
     origin: "https://github.com",
     // Must match the full repo path so an attacker can't use
     // a different repo on github.com to serve a malicious binary.
-    pathPrefix: "/truelockmc/streambert/releases/download/",
+    pathPrefix: "/gyuv/Popcorn-Time/releases/download/",
     redirectHosts: [
       "github.com",
       "objects.githubusercontent.com",
       "release-assets.githubusercontent.com",
     ],
-  },
-  {
-    id: "codeberg",
-    origin: "https://codeberg.org",
-    // Codeberg (Gitea) release assets are served from /attachments/<uuid>.
-    // The UUID is random and unguessable.
-    pathPrefix: "/attachments/",
-    redirectHosts: ["codeberg.org"],
   },
 ];
 
@@ -556,7 +548,7 @@ function register(getMainWindow, { writeSecretMigration }) {
               : format === "dmg"
                 ? ".dmg"
                 : ".AppImage";
-      const destPath = path.join(os.tmpdir(), `streambert-update${ext}`);
+      const destPath = path.join(os.tmpdir(), `popcorn-time-update${ext}`);
 
       await new Promise((resolve, reject) => {
         if (signal.aborted) return reject(new Error("Cancelled"));
@@ -583,7 +575,7 @@ function register(getMainWindow, { writeSecretMigration }) {
             reqUrl,
             {
               headers: {
-                "User-Agent": "Streambert-AutoUpdater",
+                "User-Agent": "Popcorn-Time-AutoUpdater",
                 Accept: "application/octet-stream",
               },
             },
@@ -664,7 +656,7 @@ function register(getMainWindow, { writeSecretMigration }) {
         fs.chmodSync(destPath, 0o755);
         const currentAppImage = process.env.APPIMAGE;
         if (currentAppImage) {
-          const scriptPath = path.join(os.tmpdir(), "streambert-update.sh");
+          const scriptPath = path.join(os.tmpdir(), "popcorn-time-update.sh");
           const pid = process.pid;
           const target = currentAppImage;
           const scriptContent =

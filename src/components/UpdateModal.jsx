@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "react";
+import { openExternalUrl, isWebApp } from "../utils/platform";
 
 // ── Image component that proxies through Electron main process ────────────────
 // Fixes Codeberg (and other external) images being blocked by Electron's CSP.
@@ -107,7 +108,7 @@ function inlineFormat(text) {
             href={mm[2]}
             onClick={(e) => {
               e.preventDefault();
-              window.electron?.openExternal(mm[2]);
+              openExternalUrl(mm[2]);
             }}
             style={{
               color: "var(--red)",
@@ -127,7 +128,7 @@ function inlineFormat(text) {
           href={`https://github.com/${username}`}
           onClick={(e) => {
             e.preventDefault();
-            window.electron?.openExternal(`https://github.com/${username}`);
+            openExternalUrl(`https://github.com/${username}`);
           }}
           style={{
             color: "var(--red)",
@@ -154,7 +155,7 @@ function inlineFormat(text) {
           href={raw}
           onClick={(e) => {
             e.preventDefault();
-            window.electron?.openExternal(raw);
+            openExternalUrl(raw);
           }}
           style={{
             color: "var(--red)",
@@ -323,7 +324,7 @@ function renderChangelog(text) {
       const [, alt, src] = imgMatch;
       elements.push(
         <div key={key++} style={{ margin: "10px 0" }}>
-          <img
+          <ReleaseImage
             src={src}
             alt={alt}
             style={{
@@ -331,9 +332,6 @@ function renderChangelog(text) {
               borderRadius: 8,
               border: "1px solid var(--border)",
               display: "block",
-            }}
-            onError={(e) => {
-              e.currentTarget.style.display = "none";
             }}
           />
           {alt && (
@@ -470,7 +468,9 @@ export default function UpdateModal({
     return () => window.electron.offUpdateProgress(handler);
   }, []);
 
-  const assetUrl = format && assets?.[format];
+  const webApp = isWebApp();
+  const assetUrl =
+    format && (assets?.[format] || (format.startsWith("apk") ? assets?.apk : null));
   const canInstall =
     format && assetUrl && activeDownloads === 0 && phase === "idle";
 
@@ -488,8 +488,13 @@ export default function UpdateModal({
       });
       if (cancelRef.current) return;
       if (!result.ok) throw new Error(result.error || "Update failed");
-      setPhase("installing");
-      setProgressLabel("Launching installer…");
+      if (format === "dmg" || format.startsWith("apk")) {
+        setPhase("done");
+        setProgressLabel("Installer opened");
+      } else {
+        setPhase("installing");
+        setProgressLabel("Launching installer…");
+      }
     } catch (e) {
       if (cancelRef.current) return;
       setPhase("error");
@@ -512,7 +517,9 @@ export default function UpdateModal({
       pacman: ".pacman (Arch)",
       exe: "Windows installer",
       dmg: "macOS installer (Universal)",
-      apk: "Android TV APK",
+      apk: "Android APK",
+      apk_mobile: "Android Mobile APK",
+      apk_tv: "Android TV APK",
     }[format] || "installer";
 
   const busy = phase === "downloading" || phase === "installing";
@@ -606,7 +613,7 @@ export default function UpdateModal({
                   href={url}
                   onClick={(e) => {
                     e.preventDefault();
-                    window.electron?.openExternal(url);
+                    openExternalUrl(url);
                   }}
                   style={{
                     color: "var(--red)",
@@ -638,6 +645,7 @@ export default function UpdateModal({
             <button
               onClick={handleCancel}
               disabled={busy}
+              data-gamepad-close={!busy ? "true" : undefined}
               style={{
                 background: "transparent",
                 border: "1px solid var(--border)",
@@ -715,46 +723,63 @@ export default function UpdateModal({
             </div>
           )}
 
-          {/* No format / no APK asset warning */}
-          {(!format || (format === "apk" && !assetUrl)) && phase === "idle" && (
-            <div
-              style={{ fontSize: 12, color: "var(--text3)", marginBottom: 12 }}
-            >
-              {format === "apk" ? (
-                <>
-                  Release v{latest} on {sourceLabel || "GitHub"} does not include an Android{" "}
-                  <code>.apk</code> asset yet (desktop release only). You can review the
-                  changelog above or check the{" "}
-                  <a
-                    href={url}
-                    onClick={(e) => {
-                      e.preventDefault();
-                      window.electron?.openExternal(url);
-                    }}
-                    style={{ color: "var(--red)", cursor: "pointer" }}
-                  >
-                    {sourceLabel || "GitHub"} releases page
-                  </a>
-                  .
-                </>
-              ) : (
-                <>
-                  Could not detect install format. Use the{" "}
-                  <a
-                    href={url}
-                    onClick={(e) => {
-                      e.preventDefault();
-                      window.electron?.openExternal(url);
-                    }}
-                    style={{ color: "var(--red)", cursor: "pointer" }}
-                  >
-                    {sourceLabel || "GitHub"} releases page
-                  </a>{" "}
-                  to download manually.
-                </>
-              )}
-            </div>
-          )}
+          {/* No format / no APK asset / Web App notice */}
+          {(!format || (format.startsWith("apk") && !assetUrl)) &&
+            phase === "idle" && (
+              <div
+                style={{ fontSize: 12, color: "var(--text3)", marginBottom: 12 }}
+              >
+                {webApp ? (
+                  <>
+                    You are using the Web App. Refresh the page to pick up the
+                    latest deployed version, or review the{" "}
+                    <a
+                      href={url}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        openExternalUrl(url);
+                      }}
+                      style={{ color: "var(--red)", cursor: "pointer" }}
+                    >
+                      {sourceLabel || "GitHub"} release notes
+                    </a>
+                    .
+                  </>
+                ) : format?.startsWith("apk") ? (
+                  <>
+                    Release v{latest} on {sourceLabel || "GitHub"} does not
+                    include a matching {formatLabel} asset yet. You can review
+                    the changelog above or check the{" "}
+                    <a
+                      href={url}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        openExternalUrl(url);
+                      }}
+                      style={{ color: "var(--red)", cursor: "pointer" }}
+                    >
+                      {sourceLabel || "GitHub"} releases page
+                    </a>
+                    .
+                  </>
+                ) : (
+                  <>
+                    Could not detect install format. Use the{" "}
+                    <a
+                      href={url}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        openExternalUrl(url);
+                      }}
+                      style={{ color: "var(--red)", cursor: "pointer" }}
+                    >
+                      {sourceLabel || "GitHub"} releases page
+                    </a>{" "}
+                    to download manually.
+                  </>
+                )}
+              </div>
+            )}
 
           {/* Progress bar */}
           {(phase === "downloading" || phase === "installing") && (
@@ -814,7 +839,7 @@ export default function UpdateModal({
                   href={url}
                   onClick={(e) => {
                     e.preventDefault();
-                    window.electron?.openExternal(url);
+                    openExternalUrl(url);
                   }}
                   style={{
                     color: "var(--red)",
@@ -846,7 +871,7 @@ export default function UpdateModal({
                   href={url}
                   onClick={(e) => {
                     e.preventDefault();
-                    window.electron?.openExternal(url);
+                    openExternalUrl(url);
                   }}
                   style={{
                     display: "inline-flex",
@@ -864,23 +889,39 @@ export default function UpdateModal({
                 >
                   {sourceLabel || "GitHub"} ↗
                 </a>
-                <button
-                  className="btn"
-                  disabled={!canInstall}
-                  onClick={handleInstall}
-                  style={{
-                    background: canInstall
-                      ? "var(--red)"
-                      : "rgba(229,9,20,0.3)",
-                    color: "#fff",
-                    border: "none",
-                    fontWeight: 600,
-                    opacity: canInstall ? 1 : 0.6,
-                    cursor: canInstall ? "pointer" : "not-allowed",
-                  }}
-                >
-                  Install Update
-                </button>
+                {webApp ? (
+                  <button
+                    className="btn"
+                    onClick={() => window.location.reload()}
+                    style={{
+                      background: "var(--red)",
+                      color: "#fff",
+                      border: "none",
+                      fontWeight: 600,
+                      cursor: "pointer",
+                    }}
+                  >
+                    Refresh App
+                  </button>
+                ) : (
+                  <button
+                    className="btn"
+                    disabled={!canInstall}
+                    onClick={handleInstall}
+                    style={{
+                      background: canInstall
+                        ? "var(--red)"
+                        : "rgba(229,9,20,0.3)",
+                      color: "#fff",
+                      border: "none",
+                      fontWeight: 600,
+                      opacity: canInstall ? 1 : 0.6,
+                      cursor: canInstall ? "pointer" : "not-allowed",
+                    }}
+                  >
+                    Install Update
+                  </button>
+                )}
               </>
             )}
           </div>

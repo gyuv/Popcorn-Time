@@ -8,7 +8,6 @@ import { isAndroidApp, isElectronDesktop } from "../utils/platform";
 import { getPreferredAudioLang } from "./AudioPrefButton";
 import {
   pickPreferredAudioIndex,
-  pickHighestQuality,
   buildElectronEmbedInitScript,
 } from "../utils/playerPreferences";
 
@@ -137,7 +136,6 @@ const WebEmbedIframe = forwardRef(function WebEmbedIframe(
     let appliedAudio = false;
     let lastAudioSent = null;
     let lastSourceSent = null;
-    let appliedQualityKey = null;
     const postCmd = (msg) => {
       try {
         iframeRef.current?.contentWindow?.postMessage(msg, targetOrigin);
@@ -151,7 +149,6 @@ const WebEmbedIframe = forwardRef(function WebEmbedIframe(
         appliedAudio = false;
         lastAudioSent = null;
         lastSourceSent = null;
-        appliedQualityKey = null;
         return;
       }
       if (d.type !== "vidrift:state") return;
@@ -180,21 +177,6 @@ const WebEmbedIframe = forwardRef(function WebEmbedIframe(
               }
               appliedAudio = true;
             }
-          }
-        }
-      }
-
-      const qualities = Array.isArray(d.qualities) ? d.qualities : [];
-      const bestQual = pickHighestQuality(qualities);
-      if (bestQual) {
-        const streamKey = `${d.server || ""}|${d.source || ""}|${qualities.length}`;
-        if (appliedQualityKey !== streamKey) {
-          appliedQualityKey = streamKey;
-          if (
-            String(d.quality || "").toLowerCase() !==
-            bestQual.value.toLowerCase()
-          ) {
-            postCmd({ type: "vidrift:set", quality: bestQual.value });
           }
         }
       }

@@ -13,10 +13,8 @@ const {
 const path = require("path");
 
 // -- RAM / performance flags ---------------------------------------------------
-// Low-RAM mode is ON by default. Disable it with STREAMBERT_LOW_RAM=0.
-if (process.env.STREAMBERT_LOW_RAM === undefined) {
-  process.env.STREAMBERT_LOW_RAM = "1";
-}
+// Low-RAM mode is OFF by default so Chromium uses full multi-process networking
+// and sufficient cache/heap for smooth video buffering. Opt in via STREALBERT_LOW_RAM=1.
 if (process.env.STREAMBERT_LOW_RAM === "1") {
   app.commandLine.appendSwitch(
     "js-flags",
@@ -28,8 +26,6 @@ if (process.env.STREAMBERT_LOW_RAM === "1") {
   // Cap disk cache and limit renderer processes
   app.commandLine.appendSwitch("disk-cache-size", String(80 * 1024 * 1024));
   app.commandLine.appendSwitch("renderer-process-limit", "3");
-} else {
-  console.log("STREAMBERT_LOW_RAM mode off");
 }
 
 // -- Startup benchmark ---------------------------------------------------------

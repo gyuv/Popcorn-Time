@@ -1,0 +1,127 @@
+name: Check Upstream Streambert Updates
+
+on:
+  schedule:
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check-upstream:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check truelockmc/streambert for new releases or commits
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const state = JSON.parse(fs.readFileSync('.github/upstream-streambert.json', 'utf8'));
+            const [owner, repo] = state.repo.split('/');
+
+            const { data: releases } = await github.rest.repos.listReleases({
+              owner,
+              repo,
+              per_page: 5,
+            });
+            const latestRelease = releases.find((r) => !r.prerelease && !r.draft) || null;
+
+            const { data: commits } = await github.rest.repos.listCommits({
+              owner,
+              repo,
+              sha: state.branch || 'main',
+              per_page: 20,
+            });
+
+            const newCommits = [];
+            for (const c of commits) {
+              if (c.sha === state.lastSyncedCommitSha) break;
+              newCommits.push({
+                sha: c.sha.slice(0, 7),
+                fullSha: c.sha,
+                message: (c.commit?.message || '').split('\n')[0],
+                date: c.commit?.author?.date || '',
+                url: c.html_url,
+              });
+            }
+
+            const hasNewRelease =
+              latestRelease && latestRelease.tag_name !== state.lastSyncedReleaseTag;
+            const hasNewCommits = newCommits.length > 0;
+
+            if (!hasNewRelease && !hasNewCommits) {
+              core.info('Popcorn-Time is up to date with upstream truelockmc/streambert.');
+              return;
+            }
+
+            const markerTag = hasNewRelease ? latestRelease.tag_name : state.lastSyncedReleaseTag;
+            const headSha = commits[0]?.sha?.slice(0, 7) || 'unknown';
+            const title = hasNewRelease
+              ? `Upstream Streambert ${latestRelease.tag_name} released`
+              : `Upstream Streambert has ${newCommits.length} new commit(s) (${headSha})`;
+
+            const lines = [
+              `Upstream repository [\`${state.repo}\`](https://github.com/${state.repo}) has updates not yet marked synced in [\`.github/upstream-streambert.json\`](.github/upstream-streambert.json).`,
+              '',
+              `- **Last synced release:** \`${state.lastSyncedReleaseTag}\``,
+              `- **Latest upstream release:** ${latestRelease ? `[\`${latestRelease.tag_name}\`](${latestRelease.html_url}) (${latestRelease.published_at})` : 'None'}`,
+              `- **Last synced commit:** \`${state.lastSyncedCommitSha.slice(0, 7)}\``,
+              `- **Upstream \`${state.branch}\` HEAD:** \`${headSha}\``,
+              '',
+            ];
+
+            if (hasNewCommits) {
+              lines.push('### New Upstream Commits', '');
+              for (const c of newCommits) {
+                lines.push(`- [\`${c.sha}\`](${c.url}) ${c.message} (${c.date})`);
+              }
+              lines.push('');
+            }
+
+            if (hasNewRelease && latestRelease.body) {
+              lines.push('### Upstream Release Notes', '', latestRelease.body, '');
+            }
+
+            lines.push(
+              '### How to Sync',
+              '```bash',
+              `git fetch https://github.com/${state.repo}.git ${state.branch}`,
+              'git merge FETCH_HEAD   # or cherry-pick desired commits',
+              '```',
+              'After syncing, update `.github/upstream-streambert.json` and tag a new `v*` release so Popcorn-Time users receive the auto-update.',
+            );
+
+            const body = lines.join('\n');
+
+            const { data: openIssues } = await github.rest.issues.listForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: 'open',
+              per_page: 30,
+            });
+            const existing = openIssues.find((i) =>
+              i.title.startsWith('Upstream Streambert '),
+            );
+
+            if (existing) {
+              if (existing.title !== title || existing.body !== body) {
+                await github.rest.issues.update({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: existing.number,
+                  title,
+                  body,
+                });
+              }
+            } else {
+              await github.rest.issues.create({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                title,
+                body,
+              });
+            }

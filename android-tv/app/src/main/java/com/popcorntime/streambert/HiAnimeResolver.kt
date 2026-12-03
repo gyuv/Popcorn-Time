@@ -220,7 +220,7 @@ object HiAnimeResolver {
                 out.write(sb.toString().toByteArray(Charsets.UTF_8))
                 val stream = body?.byteStream()
                 if (stream != null) {
-                    val buf = ByteArray(16384)
+                    val buf = ByteArray(65536)
                     while (true) {
                         val n = stream.read(buf)
                         if (n <= 0) break
@@ -268,10 +268,19 @@ object HiAnimeResolver {
   const src=$srcJson;
   const startTime=$startTime;
   if(window.Hls&&Hls.isSupported()){
-    const hls=new Hls({autoStartLoad:false});
+    const hls=new Hls({
+      autoStartLoad:false,
+      enableWorker:true,
+      startLevel:-1,
+      maxBufferLength:30,
+      maxMaxBufferLength:60,
+      backBufferLength:30,
+      fragLoadingTimeOut:20000,
+      manifestLoadingTimeOut:15000
+    });
     hls.loadSource(src);hls.attachMedia(video);
     hls.on(Hls.Events.MANIFEST_PARSED,()=>{
-      hls.startLevel=hls.levels.length-1;
+      hls.currentLevel=-1;
       hls.startLoad(startTime>0?startTime:-1);
       video.play().catch(()=>{});
     });

@@ -57,6 +57,7 @@ const DownloadsPage = lazy(() => import("./pages/DownloadsPage"));
 import {
   checkForUpdatesWithFallback,
   DEFAULT_UPDATE_SOURCE,
+  getCurrentVersion,
 } from "./utils/updates";
 
 export default function App() {
@@ -156,7 +157,7 @@ export default function App() {
     if (!isAndroidTv()) return;
     const t = setTimeout(() => ensureInitialFocus(), 120);
     return () => clearTimeout(t);
-  }, [showSearch, showPrefs, showIosGuide]);
+  }, [showSearch, showPrefs, showIosGuide, showUpdateModal]);
 
   // Navigation history stack for Ctrl+Z back navigation
   const [navStack, setNavStack] = useState([]);
@@ -228,8 +229,7 @@ export default function App() {
   // On every start, compare the running version against the last-seen version.
   // If they differ the app was just updated -> clear all caches to prevent problems
   useEffect(() => {
-    if (!window.electron?.getAppVersion) return;
-    window.electron.getAppVersion().then((version) => {
+    getCurrentVersion().then((version) => {
       const lastVersion = localStorage.getItem("streambert_lastVersion");
       if (lastVersion && lastVersion !== version) {
         clearAppCaches();
@@ -240,7 +240,8 @@ export default function App() {
 
   // ── Startup update check ─────────────────────────────────────────────────
   useEffect(() => {
-    if (!storage.get("autoCheckUpdates")) return;
+    const autoCheck = storage.get(STORAGE_KEYS.AUTO_CHECK_UPDATES);
+    if (autoCheck === false || autoCheck === 0) return;
     const source =
       storage.get(STORAGE_KEYS.UPDATE_SOURCE) || DEFAULT_UPDATE_SOURCE;
     checkForUpdatesWithFallback(source)

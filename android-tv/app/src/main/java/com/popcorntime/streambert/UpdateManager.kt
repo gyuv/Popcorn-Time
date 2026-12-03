@@ -2,6 +2,9 @@ package com.popcorntime.streambert
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import androidx.core.content.FileProvider
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -12,6 +15,13 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 object UpdateManager {
+
+    private const val ALLOWED_PREFIX = "https://github.com/gyuv/Popcorn-Time/releases/download/"
+    private val ALLOWED_HOSTS = setOf(
+        "github.com",
+        "objects.githubusercontent.com",
+        "release-assets.githubusercontent.com"
+    )
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -31,8 +41,24 @@ object UpdateManager {
         onProgress: (percent: Int, label: String) -> Unit
     ): String {
         cancelled.set(false)
-        if (!downloadUrl.startsWith("https://")) {
-            return JSONObject().put("ok", false).put("error", "Only HTTPS APK URLs are allowed").toString()
+        if (!downloadUrl.startsWith(ALLOWED_PREFIX)) {
+            return JSONObject().put("ok", false).put("error", "Unauthorized update source").toString()
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
+            try {
+                val permIntent = Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:${context.packageName}")
+                ).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(permIntent)
+            } catch (_: Exception) {
+            }
+            return JSONObject()
+                .put("ok", false)
+                .put("error", "Please enable 'Install unknown apps' for Popcorn-Time in Settings, then try again.")
+                .toString()
         }
         return try {
             val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
@@ -45,6 +71,10 @@ object UpdateManager {
                 .build()
 
             client.newCall(req).execute().use { res ->
+                val finalHost = res.request.url.host.lowercase()
+                if (!res.request.isHttps || finalHost !in ALLOWED_HOSTS) {
+                    return JSONObject().put("ok", false).put("error", "Untrusted redirect host: $finalHost").toString()
+                }
                 if (!res.isSuccessful) {
                     return JSONObject().put("ok", false).put("error", "Download failed: HTTP ${res.code}").toString()
                 }

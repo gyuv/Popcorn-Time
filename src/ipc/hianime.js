@@ -564,19 +564,19 @@ function buildPlayerHtml(videoUrl, startTime, subtitleUrl, nonce) {
   const src=${jsonForScript(proxied(videoUrl))};
   const startTime=${start};
   if(window.Hls&&Hls.isSupported()){
-    const hls=new Hls({autoStartLoad:false});
+    const hls=new Hls({
+      autoStartLoad:false,
+      enableWorker:true,
+      startLevel:-1,
+      maxBufferLength:30,
+      maxMaxBufferLength:60,
+      backBufferLength:30,
+      fragLoadingTimeOut:20000,
+      manifestLoadingTimeOut:15000
+    });
     hls.loadSource(src);hls.attachMedia(video);
     hls.once(Hls.Events.MANIFEST_PARSED,()=>{
-      // Pick the true highest resolution/bitrate level by default instead of Auto (-1)
-      let bestIdx = hls.levels.length - 1;
-      let bestScore = -1;
-      for (let i = 0; i < hls.levels.length; i++) {
-        const lvl = hls.levels[i] || {};
-        const score = ((lvl.height || 0) * 1000000) + (lvl.bitrate || 0);
-        if (score > bestScore) { bestScore = score; bestIdx = i; }
-      }
-      hls.startLevel=bestIdx;
-      hls.currentLevel=bestIdx;
+      hls.currentLevel=-1;
       hls.startLoad(startTime>0?startTime:-1);
       video.play().catch(()=>{});
     });

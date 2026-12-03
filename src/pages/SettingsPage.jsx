@@ -33,6 +33,7 @@ import {
   checkForUpdatesWithFallback,
   UPDATE_SOURCES,
   DEFAULT_UPDATE_SOURCE,
+  getCurrentVersion,
 } from "../utils/updates";
 import {
   HOME_ROWS,
@@ -555,17 +556,18 @@ function VersionSection() {
     return stored === null || stored === undefined ? true : !!stored;
   });
   const [autoSaved, setAutoSaved] = useState(false);
-  const [currentVersion, setCurrentVersion] = useState("0.0.0");
-  const [updateSource, setUpdateSource] = useState(
-    () => storage.get(STORAGE_KEYS.UPDATE_SOURCE) || DEFAULT_UPDATE_SOURCE,
+  const [currentVersion, setCurrentVersion] = useState(() =>
+    typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "0.0.0",
   );
+  const [updateSource, setUpdateSource] = useState(() => {
+    const saved = storage.get(STORAGE_KEYS.UPDATE_SOURCE);
+    return saved && UPDATE_SOURCES[saved] ? saved : DEFAULT_UPDATE_SOURCE;
+  });
 
   useEffect(() => {
-    if (window.electron?.getAppVersion) {
-      window.electron.getAppVersion().then((v) => {
-        setCurrentVersion(v);
-      });
-    }
+    getCurrentVersion().then((v) => {
+      if (v) setCurrentVersion(v);
+    });
   }, []);
 
   const runCheck = async () => {
@@ -640,36 +642,38 @@ function VersionSection() {
           {checking ? "Checking…" : "Check for Updates"}
         </button>
 
-        {/* Update source toggle */}
-        <div
-          style={{
-            display: "inline-flex",
-            border: "1px solid var(--border)",
-            borderRadius: 8,
-            overflow: "hidden",
-          }}
-        >
-          {Object.values(UPDATE_SOURCES).map((src) => (
-            <button
-              key={src.id}
-              onClick={() => changeSource(src.id)}
-              disabled={checking}
-              title={`Check for updates via ${src.label}`}
-              style={{
-                border: "none",
-                padding: "6px 12px",
-                fontSize: 12,
-                fontWeight: 600,
-                cursor: checking ? "not-allowed" : "pointer",
-                background:
-                  updateSource === src.id ? "var(--red)" : "var(--surface2)",
-                color: updateSource === src.id ? "#fff" : "var(--text3)",
-              }}
-            >
-              {src.label}
-            </button>
-          ))}
-        </div>
+        {/* Update source toggle (shown when multiple sources are configured) */}
+        {Object.keys(UPDATE_SOURCES).length > 1 && (
+          <div
+            style={{
+              display: "inline-flex",
+              border: "1px solid var(--border)",
+              borderRadius: 8,
+              overflow: "hidden",
+            }}
+          >
+            {Object.values(UPDATE_SOURCES).map((src) => (
+              <button
+                key={src.id}
+                onClick={() => changeSource(src.id)}
+                disabled={checking}
+                title={`Check for updates via ${src.label}`}
+                style={{
+                  border: "none",
+                  padding: "6px 12px",
+                  fontSize: 12,
+                  fontWeight: 600,
+                  cursor: checking ? "not-allowed" : "pointer",
+                  background:
+                    updateSource === src.id ? "var(--red)" : "var(--surface2)",
+                  color: updateSource === src.id ? "#fff" : "var(--text3)",
+                }}
+              >
+                {src.label}
+              </button>
+            ))}
+          </div>
+        )}
 
         {result && !result.error && result.hasUpdate && (
           <button

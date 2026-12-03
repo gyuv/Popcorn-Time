@@ -162,10 +162,12 @@
 
     // App info
     getAppVersion: async () => {
+      const fallback =
+        typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "2.7.2";
       try {
-        return bridge.getAppVersion() || "2.7.0";
+        return bridge.getAppVersion() || fallback;
       } catch {
-        return "2.7.0";
+        return fallback;
       }
     },
     getDeviceType: () => deviceType,
@@ -308,8 +310,9 @@
       } catch {}
     },
 
-    // Auto-updater (APK support)
-    detectUpdateFormat: async () => "apk",
+    // Auto-updater (APK support — distinct Mobile vs TV APK format)
+    detectUpdateFormat: async () =>
+      deviceType === "mobile" ? "apk_mobile" : "apk_tv",
     downloadAndInstallUpdate: (args) =>
       invokeAsync("downloadAndInstallUpdate", args),
     cancelUpdate: async () => {
