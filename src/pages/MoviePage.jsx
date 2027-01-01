@@ -28,6 +28,7 @@ import {
   CLEAN_USER_AGENT,
   sourceUsesCleanUa,
   getNextNonAsyncSource,
+  getNextCompatibleSource,
 } from "../utils/api";
 import {
   PlayIcon,
@@ -168,6 +169,11 @@ export default function MoviePage({
   const [collection, setCollection] = useState(null); // { name, parts }
   // Webview loading overlay
   const [webviewLoading, setWebviewLoading] = useState(false);
+  const triedEmbedSourcesRef = useRef(new Set());
+
+  useEffect(() => {
+    triedEmbedSourcesRef.current = new Set();
+  }, [item.id, playing]);
 
   // ID the selected source expects (TMDB id, or converted IMDb id)
   const srcId = useSourceId(playerSource, "movie", item.id, apiKey);
@@ -656,17 +662,51 @@ export default function MoviePage({
     // playerSource: the webview is remounted when the UA mode changes
   }, [playing, gamepadEnabled, playerSource]);
 
-  // Attach webview load events so we know when the new source has painted
+  // Attach webview load events so we know when the new source has painted,
+  // and automatically fail over to the next server if an embed fails or stalls.
   useEffect(() => {
     if (!playing) return;
     const wv = webviewRef.current;
     if (!wv) return;
-    const done = () => setWebviewLoading(false);
-    wv.addEventListener("did-finish-load", done);
-    wv.addEventListener("did-fail-load", done);
+    let settled = false;
+    const advanceSource = () => {
+      if (settled || sourceIsAsync(playerSource)) {
+        setWebviewLoading(false);
+        return;
+      }
+      settled = true;
+      triedEmbedSourcesRef.current.add(playerSource);
+      const next = getNextCompatibleSource(playerSource, {
+        isMovie: true,
+        tried: triedEmbedSourcesRef.current,
+      });
+      if (next) {
+        const nextLabel =
+          PLAYER_SOURCES.find((s) => s.id === next)?.label || next;
+        onToast?.(`Server unavailable — switching to ${nextLabel}`);
+        setWebviewLoading(true);
+        setPlayerSource(next);
+      } else {
+        setWebviewLoading(false);
+      }
+    };
+    const onFinish = () => {
+      settled = true;
+      clearTimeout(failTimer);
+      setWebviewLoading(false);
+    };
+    const onFail = (e) => {
+      if (e && e.errorCode === -3) return; // ERR_ABORTED on source switch
+      clearTimeout(failTimer);
+      advanceSource();
+    };
+    const failTimer = setTimeout(advanceSource, 15000);
+    wv.addEventListener("did-finish-load", onFinish);
+    wv.addEventListener("did-fail-load", onFail);
     return () => {
-      wv.removeEventListener("did-finish-load", done);
-      wv.removeEventListener("did-fail-load", done);
+      clearTimeout(failTimer);
+      wv.removeEventListener("did-finish-load", onFinish);
+      wv.removeEventListener("did-fail-load", onFail);
     };
   }, [playing, playerSource, item.id]);
 

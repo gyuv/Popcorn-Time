@@ -36,6 +36,7 @@ import {
   CLEAN_USER_AGENT,
   sourceUsesCleanUa,
   getNextNonAsyncSource,
+  getNextCompatibleSource,
 } from "../utils/api";
 import {
   BookmarkIcon,
@@ -512,6 +513,11 @@ export default function TVPage({
   const [episodeGroupMap, setEpisodeGroupMap] = useState(null); // Map built from TMDB episode group
   // Webview loading overlay
   const [webviewLoading, setWebviewLoading] = useState(false);
+  const triedEmbedSourcesRef = useRef(new Set());
+
+  useEffect(() => {
+    triedEmbedSourcesRef.current = new Set();
+  }, [item.id, selectedEp?.season_number, selectedEp?.episode_number, playing]);
 
   // ID the selected source expects (TMDB id, or converted IMDb id)
   const srcId = useSourceId(playerSource, "tv", item.id, apiKey);
@@ -1343,15 +1349,48 @@ export default function TVPage({
     };
   }, []);
 
-  // Attach webview load events so we know when the new source has painted.
+  // Attach webview load events so we know when the new source has painted,
+  // and automatically fail over to the next server if an embed fails or stalls.
   // Also poll for video duration so AniSkip markers appear without waiting for the 5s progress tick.
   useEffect(() => {
     if (!playing) return;
     const wv = webviewRef.current;
     if (!wv) return;
-    const done = () => setWebviewLoading(false);
-    wv.addEventListener("did-finish-load", done);
-    wv.addEventListener("did-fail-load", done);
+    let settled = false;
+    const advanceSource = () => {
+      if (settled || sourceIsAsync(playerSource)) {
+        setWebviewLoading(false);
+        return;
+      }
+      settled = true;
+      triedEmbedSourcesRef.current.add(playerSource);
+      const next = getNextCompatibleSource(playerSource, {
+        isMovie: false,
+        tried: triedEmbedSourcesRef.current,
+      });
+      if (next) {
+        const nextLabel =
+          PLAYER_SOURCES.find((s) => s.id === next)?.label || next;
+        onToast?.(`Server unavailable — switching to ${nextLabel}`);
+        setWebviewLoading(true);
+        setPlayerSource(next);
+      } else {
+        setWebviewLoading(false);
+      }
+    };
+    const onFinish = () => {
+      settled = true;
+      clearTimeout(failTimer);
+      setWebviewLoading(false);
+    };
+    const onFail = (e) => {
+      if (e && e.errorCode === -3) return; // ERR_ABORTED on source switch
+      clearTimeout(failTimer);
+      advanceSource();
+    };
+    const failTimer = setTimeout(advanceSource, 15000);
+    wv.addEventListener("did-finish-load", onFinish);
+    wv.addEventListener("did-fail-load", onFail);
 
     // Poll up to 30s for video duration (metadata may load after buffering starts).
     // Only needed for AniSkip markers on async (anime) sources.
@@ -1377,8 +1416,9 @@ export default function TVPage({
         }, 1000);
 
     return () => {
-      wv.removeEventListener("did-finish-load", done);
-      wv.removeEventListener("did-fail-load", done);
+      clearTimeout(failTimer);
+      wv.removeEventListener("did-finish-load", onFinish);
+      wv.removeEventListener("did-fail-load", onFail);
       clearInterval(pollDuration);
     };
   }, [playing, playerSource, isAsync, item.id, selectedEp?.episode_number]);

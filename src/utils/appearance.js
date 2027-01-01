@@ -4,10 +4,20 @@
 
 export const ACCENT_PRESETS = [
   {
+    id: "afterlight",
+    label: "Afterlight Gold",
+    color: "#ffbf47",
+    color2: "#ffc256",
+    onColor: "#191308",
+    dim: "rgba(255,191,71,0.16)",
+    glow: "0 0 30px rgba(255,191,71,0.28)",
+  },
+  {
     id: "red",
     label: "Red",
     color: "#e50914",
     color2: "#ff1a24",
+    onColor: "#ffffff",
     dim: "rgba(229,9,20,0.15)",
     glow: "0 0 30px rgba(229,9,20,0.3)",
   },
@@ -59,6 +69,8 @@ export function applyAccentColor(presetId) {
   const root = document.documentElement;
   root.style.setProperty("--red", preset.color);
   root.style.setProperty("--red2", preset.color2);
+  root.style.setProperty("--accent", preset.color);
+  root.style.setProperty("--on-accent", preset.onColor || "#ffffff");
   root.style.setProperty("--red-dim", preset.dim);
   root.style.setProperty("--red-glow", preset.glow);
 }
@@ -70,6 +82,21 @@ export function applyAccentColor(presetId) {
  * The accent colour (--red / --red2 / ...) is applied via applyAccentColor.
  */
 export const THEME_PRESETS = [
+  {
+    id: "afterlight",
+    label: "Afterlight",
+    description: "Obsidian & warm studio surfaces",
+    vars: {
+      "--bg": "#0e0e10",
+      "--surface": "#19191c",
+      "--surface2": "#232326",
+      "--surface3": "#2c2c30",
+      "--border": "rgba(255,255,255,0.085)",
+      "--text": "#faf9f7",
+      "--text2": "#a8a7ae",
+      "--text3": "#85858e",
+    },
+  },
   {
     id: "dark",
     label: "Dark",

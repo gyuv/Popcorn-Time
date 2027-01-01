@@ -361,6 +361,133 @@ export const PLAYER_SOURCES = [
     animeUrl: (anilistId, ep, lang) =>
       `https://vidnest.fun/anime/${anilistId}/${ep}/${lang}`,
   },
+  // ── Afterlight Servers ───────────────────────────────────────────────────
+  {
+    id: "vidora",
+    label: "Vidora",
+    tag: null,
+    note: null,
+    supportsProgress: true,
+    colorParam: "primaryColor",
+    langParam: null,
+    params: {
+      autoplay: "true",
+      nextbutton: "false",
+    },
+    movieUrl: (id) => `https://vidora.ac/movie/${id}`,
+    tvUrl: (id, season, ep) => `https://vidora.ac/tv/${id}/${season}/${ep}`,
+  },
+  {
+    id: "cinesrc",
+    label: "CineSrc",
+    tag: null,
+    note: null,
+    supportsProgress: true,
+    colorParam: null,
+    langParam: null,
+    params: {
+      autoplay: "true",
+      autonext: "false",
+      continueprompt: "false",
+    },
+    movieUrl: (id) => `https://cinesrc.st/embed/movie/${id}`,
+    tvUrl: (id, season, ep) =>
+      `https://cinesrc.st/embed/tv/${id}?s=${season}&e=${ep}`,
+  },
+  {
+    id: "nxsha",
+    label: "Nxsha",
+    tag: null,
+    note: null,
+    supportsProgress: true,
+    colorParam: "color",
+    colorWithHash: true,
+    langParam: "sub",
+    params: {
+      disable_dl_button: "true",
+      disable_app_ad: "true",
+    },
+    movieUrl: (id) => `https://nxsha.space/embed/movie/${id}`,
+    tvUrl: (id, season, ep) =>
+      `https://nxsha.space/embed/tv/${id}/${season}/${ep}`,
+  },
+  {
+    id: "nitro",
+    label: "Nitro",
+    tag: null,
+    note: "Multi Lang",
+    supportsProgress: true,
+    colorParam: "color",
+    colorWithHash: true,
+    langParam: "sub",
+    params: {
+      server: "Nitro - [Multi-Lang]",
+      disable_dl_button: "true",
+      disable_app_ad: "true",
+    },
+    movieUrl: (id) => `https://nxsha.space/embed/movie/${id}`,
+    tvUrl: (id, season, ep) =>
+      `https://nxsha.space/embed/tv/${id}/${season}/${ep}`,
+  },
+  {
+    id: "moviemaster",
+    label: "MovieMaster",
+    tag: null,
+    note: "ES / Multi",
+    supportsProgress: true,
+    colorParam: "color",
+    langParam: "lang",
+    params: {
+      skin: "minimal",
+      autoplay: "1",
+    },
+    movieUrl: (id) => `https://api.moviemaster.lat/e/movie/${id}`,
+    tvUrl: (id, season, ep) =>
+      `https://api.moviemaster.lat/e/tv/${id}/${season}/${ep}`,
+  },
+  {
+    id: "playlatin",
+    label: "PlayLatin",
+    tag: null,
+    note: "ES / LAT",
+    supportsProgress: true,
+    idType: "imdb",
+    colorParam: null,
+    langParam: null,
+    params: {
+      autoplay: "1",
+      muted: "0",
+    },
+    movieUrl: (id) => `https://playlatinsrc.co/custom/movie/${id}`,
+    tvUrl: (id, season, ep) =>
+      `https://playlatinsrc.co/custom/serial/${id}/${season}/${ep}`,
+  },
+  {
+    id: "embedmovies",
+    label: "EmbedMovies",
+    tag: null,
+    note: "PT-BR",
+    supportsProgress: true,
+    colorParam: null,
+    langParam: null,
+    params: {},
+    movieUrl: (id) => `https://myembed.biz/filme/${id}`,
+    tvUrl: (id, season, ep) =>
+      `https://myembed.biz/serie/${id}/${season}/${ep}`,
+  },
+  {
+    id: "anicloud",
+    label: "AniCloud",
+    tag: null,
+    note: "FR",
+    supportsProgress: true,
+    colorParam: null,
+    langParam: null,
+    params: {},
+    movieUrl: (id) => `https://anicloud.top/embed/movie/${id}`,
+    tvUrl: (id, season, ep) =>
+      `https://anicloud.top/embed/serie/${id}/${season}/${ep}`,
+  },
   {
     id: "devideosrc",
     label: "DeVideoSrc",
@@ -639,6 +766,28 @@ export const getNextNonAsyncSource = (currentId) => {
   // If currentId is async (e.g. HiAnime), just return the first non-async.
   if (idx < 0) return nonAsync[0].id;
   return nonAsync[(idx + 1) % nonAsync.length].id;
+};
+
+// Return the next untried, compatible non-async source for automatic failover
+export const getNextCompatibleSource = (
+  currentId,
+  { isMovie = true, tried = null } = {},
+) => {
+  const candidates = PLAYER_SOURCES.filter(
+    (s) => !s.async && (isMovie || !s.movieOnly),
+  );
+  if (candidates.length === 0) return null;
+  const startIdx = Math.max(
+    0,
+    candidates.findIndex((s) => s.id === currentId),
+  );
+  for (let offset = 1; offset <= candidates.length; offset++) {
+    const cand = candidates[(startIdx + offset) % candidates.length];
+    if (cand.id === currentId) continue;
+    if (tried && tried.has(cand.id)) continue;
+    return cand.id;
+  }
+  return null;
 };
 
 // ── AniList API (anime metadata) ──────────────────────────────────────────────

@@ -717,10 +717,10 @@ export default function App() {
   }, [page, selected, watchingEpisode, discordSettings]);
   useEffect(() => {
     // Accent colour
-    const accent = storage.get(STORAGE_KEYS.ACCENT_COLOR) || "red";
+    const accent = storage.get(STORAGE_KEYS.ACCENT_COLOR) || "afterlight";
     applyAccentColor(accent);
     // Theme
-    const theme = storage.get(STORAGE_KEYS.THEME) || "dark";
+    const theme = storage.get(STORAGE_KEYS.THEME) || "afterlight";
     const customVars = storage.get(STORAGE_KEYS.CUSTOM_THEME_VARS) || null;
     applyTheme(theme, customVars);
     // Font size
