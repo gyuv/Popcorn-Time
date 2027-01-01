@@ -360,132 +360,18 @@ export const PLAYER_SOURCES = [
     animeUrl: (anilistId, ep, lang) =>
       `https://vidnest.fun/anime/${anilistId}/${ep}/${lang}`,
   },
-  // ── Afterlight Servers ───────────────────────────────────────────────────
+  // ── Combined Afterlight Multi-Server (Auto-Failover) ─────────────────────
   {
-    id: "vidora",
-    label: "Vidora",
-    tag: null,
-    note: null,
+    id: "afterlight",
+    label: "Afterlight",
+    tag: "MULTI",
+    note: "Auto Failover",
     supportsProgress: true,
     colorParam: "primaryColor",
     langParam: null,
-    params: {
-      autoplay: "true",
-      nextbutton: "false",
-    },
+    params: {},
     movieUrl: (id) => `https://vidora.ac/movie/${id}`,
     tvUrl: (id, season, ep) => `https://vidora.ac/tv/${id}/${season}/${ep}`,
-  },
-  {
-    id: "cinesrc",
-    label: "CineSrc",
-    tag: null,
-    note: null,
-    supportsProgress: true,
-    colorParam: null,
-    langParam: null,
-    params: {
-      autoplay: "true",
-      autonext: "false",
-      continueprompt: "false",
-    },
-    movieUrl: (id) => `https://cinesrc.st/embed/movie/${id}`,
-    tvUrl: (id, season, ep) =>
-      `https://cinesrc.st/embed/tv/${id}?s=${season}&e=${ep}`,
-  },
-  {
-    id: "nxsha",
-    label: "Nxsha",
-    tag: null,
-    note: null,
-    supportsProgress: true,
-    colorParam: "color",
-    colorWithHash: true,
-    langParam: "sub",
-    params: {
-      disable_dl_button: "true",
-      disable_app_ad: "true",
-    },
-    movieUrl: (id) => `https://nxsha.space/embed/movie/${id}`,
-    tvUrl: (id, season, ep) =>
-      `https://nxsha.space/embed/tv/${id}/${season}/${ep}`,
-  },
-  {
-    id: "nitro",
-    label: "Nitro",
-    tag: null,
-    note: "Multi Lang",
-    supportsProgress: true,
-    colorParam: "color",
-    colorWithHash: true,
-    langParam: "sub",
-    params: {
-      server: "Nitro - [Multi-Lang]",
-      disable_dl_button: "true",
-      disable_app_ad: "true",
-    },
-    movieUrl: (id) => `https://nxsha.space/embed/movie/${id}`,
-    tvUrl: (id, season, ep) =>
-      `https://nxsha.space/embed/tv/${id}/${season}/${ep}`,
-  },
-  {
-    id: "moviemaster",
-    label: "MovieMaster",
-    tag: null,
-    note: "ES / Multi",
-    supportsProgress: true,
-    colorParam: "color",
-    langParam: "lang",
-    params: {
-      skin: "minimal",
-      autoplay: "1",
-    },
-    movieUrl: (id) => `https://api.moviemaster.lat/e/movie/${id}`,
-    tvUrl: (id, season, ep) =>
-      `https://api.moviemaster.lat/e/tv/${id}/${season}/${ep}`,
-  },
-  {
-    id: "playlatin",
-    label: "PlayLatin",
-    tag: null,
-    note: "ES / LAT",
-    supportsProgress: true,
-    idType: "imdb",
-    colorParam: null,
-    langParam: null,
-    params: {
-      autoplay: "1",
-      muted: "0",
-    },
-    movieUrl: (id) => `https://playlatinsrc.co/custom/movie/${id}`,
-    tvUrl: (id, season, ep) =>
-      `https://playlatinsrc.co/custom/serial/${id}/${season}/${ep}`,
-  },
-  {
-    id: "embedmovies",
-    label: "EmbedMovies",
-    tag: null,
-    note: "PT-BR",
-    supportsProgress: true,
-    colorParam: null,
-    langParam: null,
-    params: {},
-    movieUrl: (id) => `https://myembed.biz/filme/${id}`,
-    tvUrl: (id, season, ep) =>
-      `https://myembed.biz/serie/${id}/${season}/${ep}`,
-  },
-  {
-    id: "anicloud",
-    label: "AniCloud",
-    tag: null,
-    note: "FR",
-    supportsProgress: true,
-    colorParam: null,
-    langParam: null,
-    params: {},
-    movieUrl: (id) => `https://anicloud.top/embed/movie/${id}`,
-    tvUrl: (id, season, ep) =>
-      `https://anicloud.top/embed/serie/${id}/${season}/${ep}`,
   },
   {
     id: "devideosrc",
@@ -552,6 +438,99 @@ export const PLAYER_SOURCES = [
 // Sources that require a transparent webRequest intercept to load properly
 export const NEEDS_INTERCEPT = ["vidsrc", "devideosrc", "frembed", "kinohub"];
 
+export const AFTERLIGHT_SERVERS = [
+  {
+    id: "vidora",
+    label: "Vidora",
+    note: "Primary",
+    colorParam: "primaryColor",
+    params: { autoplay: "true", nextbutton: "false" },
+    movieUrl: (id) => `https://vidora.ac/movie/${id}`,
+    tvUrl: (id, season, ep) => `https://vidora.ac/tv/${id}/${season}/${ep}`,
+  },
+  {
+    id: "cinesrc",
+    label: "CineSrc",
+    note: "Fast",
+    params: { autoplay: "true", autonext: "false", continueprompt: "false" },
+    movieUrl: (id) => `https://cinesrc.st/embed/movie/${id}`,
+    tvUrl: (id, season, ep) =>
+      `https://cinesrc.st/embed/tv/${id}?s=${season}&e=${ep}`,
+  },
+  {
+    id: "nxsha",
+    label: "Nxsha",
+    note: "Multi",
+    colorParam: "color",
+    colorWithHash: true,
+    langParam: "sub",
+    params: { disable_dl_button: "true", disable_app_ad: "true" },
+    movieUrl: (id) => `https://nxsha.space/embed/movie/${id}`,
+    tvUrl: (id, season, ep) =>
+      `https://nxsha.space/embed/tv/${id}/${season}/${ep}`,
+  },
+  {
+    id: "nitro",
+    label: "Nitro",
+    note: "Multi Lang",
+    colorParam: "color",
+    colorWithHash: true,
+    langParam: "sub",
+    params: {
+      server: "Nitro - [Multi-Lang]",
+      disable_dl_button: "true",
+      disable_app_ad: "true",
+    },
+    movieUrl: (id) => `https://nxsha.space/embed/movie/${id}`,
+    tvUrl: (id, season, ep) =>
+      `https://nxsha.space/embed/tv/${id}/${season}/${ep}`,
+  },
+  {
+    id: "moviemaster",
+    label: "MovieMaster",
+    note: "ES / Multi",
+    colorParam: "color",
+    langParam: "lang",
+    params: { skin: "minimal", autoplay: "1" },
+    movieUrl: (id) => `https://api.moviemaster.lat/e/movie/${id}`,
+    tvUrl: (id, season, ep) =>
+      `https://api.moviemaster.lat/e/tv/${id}/${season}/${ep}`,
+  },
+  {
+    id: "embedmovies",
+    label: "EmbedMovies",
+    note: "PT-BR",
+    params: {},
+    movieUrl: (id) => `https://myembed.biz/filme/${id}`,
+    tvUrl: (id, season, ep) =>
+      `https://myembed.biz/serie/${id}/${season}/${ep}`,
+  },
+  {
+    id: "anicloud",
+    label: "AniCloud",
+    note: "FR",
+    params: {},
+    movieUrl: (id) => `https://anicloud.top/embed/movie/${id}`,
+    tvUrl: (id, season, ep) =>
+      `https://anicloud.top/embed/serie/${id}/${season}/${ep}`,
+  },
+];
+
+export const getNextAfterlightServer = (currentSubId, tried = null) => {
+  const startIdx = Math.max(
+    0,
+    AFTERLIGHT_SERVERS.findIndex((s) => s.id === currentSubId),
+  );
+  for (let offset = 1; offset <= AFTERLIGHT_SERVERS.length; offset++) {
+    const cand =
+      AFTERLIGHT_SERVERS[(startIdx + offset) % AFTERLIGHT_SERVERS.length];
+    if (cand.id === currentSubId) continue;
+    if (tried && tried.has(cand.id)) continue;
+    return cand.id;
+  }
+  return null;
+};
+
 export const getSourceUrl = (
   sourceId,
   type,
@@ -563,8 +542,13 @@ export const getSourceUrl = (
   accentColor = null,
   subtitleLang = null,
 ) => {
-  const src =
+  const baseSrc =
     PLAYER_SOURCES.find((s) => s.id === sourceId) ?? PLAYER_SOURCES[0];
+  const src =
+    baseSrc.id === "afterlight"
+      ? AFTERLIGHT_SERVERS.find((s) => s.id === extraParams?.afterlightServer) ??
+        AFTERLIGHT_SERVERS[0]
+      : baseSrc;
   // No usable ID yet (e.g. IMDb/Kinopoisk ID still being resolved) -> no URL
   if (!id) return null;
   // Movie-only source requested for a series -> no URL
@@ -588,6 +572,7 @@ export const getSourceUrl = (
   }
 
   Object.entries(extraParams).forEach(([key, value]) => {
+    if (key === "afterlightServer") return;
     if (value != null) {
       url.searchParams.set(key, value);
     }

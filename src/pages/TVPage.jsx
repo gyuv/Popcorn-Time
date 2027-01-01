@@ -37,6 +37,8 @@ import {
   sourceUsesCleanUa,
   getNextNonAsyncSource,
   getNextCompatibleSource,
+  AFTERLIGHT_SERVERS,
+  getNextAfterlightServer,
 } from "../utils/api";
 import {
   BookmarkIcon,
@@ -513,10 +515,18 @@ export default function TVPage({
   const [episodeGroupMap, setEpisodeGroupMap] = useState(null); // Map built from TMDB episode group
   // Webview loading overlay
   const [webviewLoading, setWebviewLoading] = useState(false);
+  const [afterlightServer, setAfterlightServer] = useState(
+    () => AFTERLIGHT_SERVERS[0].id,
+  );
+  const [showAfterlightMenu, setShowAfterlightMenu] = useState(false);
+  const [afterlightMenuPos, setAfterlightMenuPos] = useState(null);
+  const afterlightRef = useRef(null);
   const triedEmbedSourcesRef = useRef(new Set());
+  const triedAfterlightRef = useRef(new Set());
 
   useEffect(() => {
     triedEmbedSourcesRef.current = new Set();
+    triedAfterlightRef.current = new Set();
   }, [item.id, selectedEp?.season_number, selectedEp?.episode_number, playing]);
 
   // ID the selected source expects (TMDB id, or converted IMDb id)
@@ -1106,10 +1116,12 @@ export default function TVPage({
       );
       if (animeUrl) return animeUrl;
     }
-    const extraParams =
-      playerSource === "vidfast" && resumeSessionTarget.savedSecs > 5
+    const extraParams = {
+      ...(playerSource === "vidfast" && resumeSessionTarget.savedSecs > 5
         ? { startAt: resumeSessionTarget.savedSecs }
-        : {};
+        : {}),
+      ...(playerSource === "afterlight" ? { afterlightServer } : {}),
+    };
     return getSourceUrl(
       playerSource,
       "tv",
@@ -1123,6 +1135,7 @@ export default function TVPage({
   }, [
     isAnime,
     playerSource,
+    afterlightServer,
     anilistLoading,
     anilistSeasons,
     selectedSeason,
@@ -1354,12 +1367,25 @@ export default function TVPage({
   // Also poll for video duration so AniSkip markers appear without waiting for the 5s progress tick.
   useEffect(() => {
     if (!playing) return;
-    window.electron?.setCurrentProvider?.(playerSource);
+    window.electron?.setCurrentProvider?.(
+      playerSource === "afterlight"
+        ? `afterlight:${afterlightServer}`
+        : playerSource,
+    );
     const switchH = window.electron?.onSwitchProvider?.((nextId) => {
-      if (!nextId || nextId === playerSource) return;
+      if (!nextId) return;
       clearFailoverSource(
         `tv_${item.id}_s${selectedEp?.season_number}_e${selectedEp?.episode_number}_${dubMode}`,
       );
+      if (nextId.startsWith("afterlight:")) {
+        const subId = nextId.slice("afterlight:".length);
+        setWebviewLoading(true);
+        setPlayerSource("afterlight");
+        setAfterlightServer(subId);
+        storage.set(STORAGE_KEYS.PLAYER_SOURCE, "afterlight");
+        return;
+      }
+      if (nextId === playerSource) return;
       setWebviewLoading(true);
       setPlayerSource(nextId);
       storage.set(STORAGE_KEYS.PLAYER_SOURCE, nextId);
@@ -1372,7 +1398,7 @@ export default function TVPage({
       setResolveError(null);
     });
     const wv = webviewRef.current;
-    if (!wv) return;
+    if (!wv) return () => { if (switchH) window.electron?.offSwitchProvider?.(switchH); };
     let settled = false;
     const advanceSource = () => {
       if (settled || sourceIsAsync(playerSource)) {
@@ -1380,6 +1406,21 @@ export default function TVPage({
         return;
       }
       settled = true;
+      if (playerSource === "afterlight") {
+        triedAfterlightRef.current.add(afterlightServer);
+        const nextSub = getNextAfterlightServer(
+          afterlightServer,
+          triedAfterlightRef.current,
+        );
+        if (nextSub) {
+          const subLabel =
+            AFTERLIGHT_SERVERS.find((s) => s.id === nextSub)?.label || nextSub;
+          onToast?.(`Afterlight: switching to ${subLabel}…`);
+          setWebviewLoading(true);
+          setAfterlightServer(nextSub);
+          return;
+        }
+      }
       triedEmbedSourcesRef.current.add(playerSource);
       const next = getNextCompatibleSource(playerSource, {
         isMovie: false,
@@ -1439,7 +1480,7 @@ export default function TVPage({
       wv.removeEventListener("did-fail-load", onFail);
       clearInterval(pollDuration);
     };
-  }, [playing, playerSource, isAsync, item.id, selectedEp?.episode_number]);
+  }, [playing, playerSource, afterlightServer, isAsync, item.id, selectedEp?.episode_number]);
 
   // ── AniSkip: fetch timings when episode changes ───────────────────────────
   useEffect(() => {
@@ -2627,6 +2668,7 @@ export default function TVPage({
                       const rect = sourceRef.current?.getBoundingClientRect();
                       if (rect)
                         setMenuPos({ top: rect.bottom + 6, left: rect.left });
+                      setShowAfterlightMenu(false);
                       setShowSourceMenu((v) => !v);
                     }}
                     title="Change source"
@@ -2635,6 +2677,28 @@ export default function TVPage({
                     {PLAYER_SOURCES.find((s) => s.id === playerSource)?.label ??
                       "Source"}
                   </button>
+                  {playerSource === "afterlight" && (
+                    <button
+                      ref={afterlightRef}
+                      className="player-overlay-btn"
+                      onClick={() => {
+                        const rect =
+                          afterlightRef.current?.getBoundingClientRect();
+                        if (rect)
+                          setAfterlightMenuPos({
+                            top: rect.bottom + 6,
+                            left: rect.left,
+                          });
+                        setShowSourceMenu(false);
+                        setShowAfterlightMenu((v) => !v);
+                      }}
+                      title="Select Afterlight sub-server"
+                    >
+                      {AFTERLIGHT_SERVERS.find((s) => s.id === afterlightServer)
+                        ?.label ?? "Vidora"}{" "}
+                      ▾
+                    </button>
+                  )}
                   {/* Sub/Dub toggle: HiAnime, and anime-capable sources (Vidnest) on anime titles */}
                   {(isAsync ||
                     (isAnime && sourceSupportsAnime(playerSource))) && (
@@ -2791,6 +2855,41 @@ export default function TVPage({
                         </button>
                       ),
                     )}
+                  </div>
+                )}
+                {showAfterlightMenu && afterlightMenuPos && (
+                  <div
+                    className="source-dropdown source-dropdown--fixed"
+                    style={{
+                      top: afterlightMenuPos.top,
+                      left: afterlightMenuPos.left,
+                    }}
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    {AFTERLIGHT_SERVERS.map((sub) => (
+                      <button
+                        key={sub.id}
+                        className={
+                          "source-dropdown__item" +
+                          (afterlightServer === sub.id
+                            ? " source-dropdown__item--active"
+                            : "")
+                        }
+                        onClick={() => {
+                          setShowAfterlightMenu(false);
+                          if (sub.id === afterlightServer) return;
+                          setWebviewLoading(true);
+                          setAfterlightServer(sub.id);
+                        }}
+                      >
+                        <span>{sub.label}</span>
+                        {sub.note && (
+                          <span className="source-dropdown__note">
+                            {sub.note}
+                          </span>
+                        )}
+                      </button>
+                    ))}
                   </div>
                 )}
                 {isElectronDesktop() && (

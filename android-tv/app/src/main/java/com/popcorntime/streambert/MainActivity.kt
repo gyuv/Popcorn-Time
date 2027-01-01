@@ -296,23 +296,26 @@ class MainActivity : AppCompatActivity() {
     private var currentPlayerProviderId: String = "vidrift"
 
     private val streamingProviders = listOf(
+        "afterlight" to "Afterlight (Auto Failover)",
         "vidrift" to "Vidrift (Multi Lang, Anime)",
         "vidsrc" to "VidSrc",
         "vidfast" to "Vidfast",
         "vidlove" to "Vidlove",
         "aether" to "Aether (Multi Lang)",
         "vidnest" to "Vidnest (Anime)",
-        "vidora" to "Vidora (Afterlight)",
-        "cinesrc" to "CineSrc (Afterlight)",
-        "nxsha" to "Nxsha (Afterlight)",
-        "nitro" to "Nitro (Afterlight Multi)",
-        "moviemaster" to "MovieMaster (ES / Multi)",
-        "playlatin" to "PlayLatin (ES / LAT)",
-        "embedmovies" to "EmbedMovies (PT-BR)",
-        "anicloud" to "AniCloud (FR)",
         "devideosrc" to "DeVideoSrc (DE)",
         "frembed" to "Frembed (FR)",
         "kinohub" to "KinoHub (RU)"
+    )
+
+    private val afterlightSubServers = listOf(
+        "afterlight:vidora" to "Vidora (Primary)",
+        "afterlight:cinesrc" to "CineSrc (Fast)",
+        "afterlight:nxsha" to "Nxsha (Multi)",
+        "afterlight:nitro" to "Nitro (Multi Lang)",
+        "afterlight:moviemaster" to "MovieMaster (ES / Multi)",
+        "afterlight:embedmovies" to "EmbedMovies (PT-BR)",
+        "afterlight:anicloud" to "AniCloud (FR)"
     )
 
     private lateinit var trackMenuOverlay: LinearLayout
@@ -618,12 +621,28 @@ class MainActivity : AppCompatActivity() {
         }
 
         addSectionTitle("STREAMING PROVIDERS (Switch Server)")
+        val isAfterlightActive = currentPlayerProviderId == "afterlight" || currentPlayerProviderId.startsWith("afterlight:")
         for ((provId, provLabel) in streamingProviders) {
-            addTrackBtn(provLabel, provId == currentPlayerProviderId) {
+            val active = if (provId == "afterlight") isAfterlightActive else provId == currentPlayerProviderId
+            addTrackBtn(provLabel, active) {
                 hideTrackMenu()
                 currentPlayerProviderId = provId
                 emitToMain("switch-provider", JSONObject.quote(provId))
                 showOsd("Switching to $provLabel…")
+            }
+        }
+
+        if (isAfterlightActive) {
+            addSectionTitle("AFTERLIGHT SERVERS (Auto-Failover)")
+            for ((subId, subLabel) in afterlightSubServers) {
+                val active = subId == currentPlayerProviderId ||
+                    (currentPlayerProviderId == "afterlight" && subId == "afterlight:vidora")
+                addTrackBtn(subLabel, active) {
+                    hideTrackMenu()
+                    currentPlayerProviderId = subId
+                    emitToMain("switch-provider", JSONObject.quote(subId))
+                    showOsd("Afterlight → $subLabel")
+                }
             }
         }
 

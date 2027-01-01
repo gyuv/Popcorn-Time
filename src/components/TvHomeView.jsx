@@ -506,12 +506,64 @@ export default function TvHomeView({
               )}
             </div>
           </div>
+
+          {/* Afterlight-style Spotlight Thumbnail Reel */}
+          {heroSlides.length > 1 && (
+            <div className="tv-hero-reel" aria-label="Spotlight reel">
+              {heroSlides.slice(0, 6).map((slide, idx) => (
+                <button
+                  key={`${slide.media_type}_${slide.id}`}
+                  className={
+                    "tv-reel-thumb" +
+                    (idx === heroIdx % heroSlides.length
+                      ? " tv-reel-thumb--active"
+                      : "")
+                  }
+                  onClick={() => setHeroIdx(idx)}
+                  aria-label={slide.title || slide.name}
+                  title={slide.title || slide.name}
+                >
+                  <img
+                    src={imgUrl(
+                      slide.backdrop_path || slide.poster_path,
+                      "w300",
+                    )}
+                    alt=""
+                  />
+                </button>
+              ))}
+            </div>
+          )}
         </section>
       )}
 
-      {/* ── Collapsible Filter Toggle Bar ── */}
+      {/* ── Afterlight Discovery Pills + Filter Bar ── */}
       <div className="tv-filter-toggle-bar">
         <div className="tv-filter-toggle-left">
+          {CATEGORIES.map((c) => (
+            <button
+              key={c.id}
+              className={`tv-chip${prefs.category === c.id ? " tv-chip--active" : ""}`}
+              onClick={() => setFilter({ category: c.id })}
+            >
+              {c.label}
+            </button>
+          ))}
+          {heroSlides.length > 1 && (
+            <button
+              className="tv-chip"
+              onClick={() => {
+                const pool = [...trending, ...trendingTV].filter(Boolean);
+                if (pool.length) {
+                  const pick = pool[Math.floor(Math.random() * pool.length)];
+                  onSelect(pick);
+                }
+              }}
+              title="Pick a random title"
+            >
+              ✦ Surprise Me
+            </button>
+          )}
           <button
             className={`tv-chip${filtersOpen || isFiltered || selectedLangs.length > 0 ? " tv-chip--active" : ""}`}
             onClick={() => setFiltersOpen((v) => !v)}
