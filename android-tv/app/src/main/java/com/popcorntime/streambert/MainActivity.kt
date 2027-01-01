@@ -293,6 +293,27 @@ class MainActivity : AppCompatActivity() {
     private var textInputFocused = false
     @Volatile
     private var preferredAudioLang: String = "tamil"
+    private var currentPlayerProviderId: String = "vidrift"
+
+    private val streamingProviders = listOf(
+        "vidrift" to "Vidrift (Multi Lang, Anime)",
+        "vidsrc" to "VidSrc",
+        "vidfast" to "Vidfast",
+        "vidlove" to "Vidlove",
+        "aether" to "Aether (Multi Lang)",
+        "vidnest" to "Vidnest (Anime)",
+        "vidora" to "Vidora (Afterlight)",
+        "cinesrc" to "CineSrc (Afterlight)",
+        "nxsha" to "Nxsha (Afterlight)",
+        "nitro" to "Nitro (Afterlight Multi)",
+        "moviemaster" to "MovieMaster (ES / Multi)",
+        "playlatin" to "PlayLatin (ES / LAT)",
+        "embedmovies" to "EmbedMovies (PT-BR)",
+        "anicloud" to "AniCloud (FR)",
+        "devideosrc" to "DeVideoSrc (DE)",
+        "frembed" to "Frembed (FR)",
+        "kinohub" to "KinoHub (RU)"
+    )
 
     private lateinit var trackMenuOverlay: LinearLayout
     private lateinit var trackMenuScroll: ScrollView
@@ -325,12 +346,12 @@ class MainActivity : AppCompatActivity() {
     private fun makeHudBtnBg(primary: Boolean): StateListDrawable {
         val normal = GradientDrawable().apply {
             cornerRadius = dp(10).toFloat()
-            setColor(if (primary) Color.parseColor("#E50914") else Color.parseColor("#2A2D3A"))
+            setColor(if (primary) Color.parseColor("#FFBF47") else Color.parseColor("#232326"))
             setStroke(dp(1), Color.parseColor("#44FFFFFF"))
         }
         val focused = GradientDrawable().apply {
             cornerRadius = dp(10).toFloat()
-            setColor(if (primary) Color.parseColor("#FF1F2B") else Color.parseColor("#3E4357"))
+            setColor(if (primary) Color.parseColor("#FFC256") else Color.parseColor("#303034"))
             setStroke(dp(3), Color.WHITE)
         }
         return StateListDrawable().apply {
@@ -344,7 +365,7 @@ class MainActivity : AppCompatActivity() {
         return Button(this).apply {
             text = label
             isAllCaps = false
-            setTextColor(Color.WHITE)
+            setTextColor(if (primary) Color.parseColor("#191308") else Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             background = makeHudBtnBg(primary)
             setPadding(dp(18), dp(10), dp(18), dp(10))
@@ -369,14 +390,15 @@ class MainActivity : AppCompatActivity() {
             val btn = hudButtons[i]
             val isPrimary = (i == 0)
             val isFocused = (i == hudFocusIdx)
+            btn.setTextColor(if (isPrimary) Color.parseColor("#191308") else Color.WHITE)
             btn.background = GradientDrawable().apply {
                 cornerRadius = dp(10).toFloat()
                 setColor(
                     when {
-                        isPrimary && isFocused -> Color.parseColor("#FF1F2B")
-                        isPrimary -> Color.parseColor("#E50914")
-                        isFocused -> Color.parseColor("#3E4357")
-                        else -> Color.parseColor("#2A2D3A")
+                        isPrimary && isFocused -> Color.parseColor("#FFC256")
+                        isPrimary -> Color.parseColor("#FFBF47")
+                        isFocused -> Color.parseColor("#303034")
+                        else -> Color.parseColor("#232326")
                     }
                 )
                 setStroke(dp(if (isFocused) 3 else 1), if (isFocused) Color.WHITE else Color.parseColor("#44FFFFFF"))
@@ -451,13 +473,14 @@ class MainActivity : AppCompatActivity() {
             val btn = trackMenuButtons[i]
             val focused = (i == trackMenuFocusIdx)
             val isActiveTrack = btn.tag == true
+            btn.setTextColor(if (focused) Color.parseColor("#191308") else Color.WHITE)
             btn.background = GradientDrawable().apply {
                 cornerRadius = dp(8).toFloat()
                 setColor(
                     when {
-                        focused -> Color.parseColor("#E50914")
-                        isActiveTrack -> Color.parseColor("#2A3042")
-                        else -> Color.parseColor("#1B1E29")
+                        focused -> Color.parseColor("#FFBF47")
+                        isActiveTrack -> Color.parseColor("#2C2C30")
+                        else -> Color.parseColor("#19191C")
                     }
                 )
                 setStroke(
@@ -592,6 +615,16 @@ class MainActivity : AppCompatActivity() {
             }
             trackMenuButtons.add(btn)
             trackMenuList.addView(btn, lp)
+        }
+
+        addSectionTitle("STREAMING PROVIDERS (Switch Server)")
+        for ((provId, provLabel) in streamingProviders) {
+            addTrackBtn(provLabel, provId == currentPlayerProviderId) {
+                hideTrackMenu()
+                currentPlayerProviderId = provId
+                emitToMain("switch-provider", JSONObject.quote(provId))
+                showOsd("Switching to $provLabel…")
+            }
         }
 
         addSectionTitle("AUDIO LANGUAGE")
@@ -2111,6 +2144,13 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun cancelUpdate() {
             UpdateManager.cancel()
+        }
+
+        @JavascriptInterface
+        fun setCurrentProvider(providerId: String) {
+            if (providerId.isNotBlank()) {
+                currentPlayerProviderId = providerId
+            }
         }
 
         @JavascriptInterface

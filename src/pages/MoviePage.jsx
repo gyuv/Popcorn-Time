@@ -666,6 +666,21 @@ export default function MoviePage({
   // and automatically fail over to the next server if an embed fails or stalls.
   useEffect(() => {
     if (!playing) return;
+    window.electron?.setCurrentProvider?.(playerSource);
+    const switchH = window.electron?.onSwitchProvider?.((nextId) => {
+      if (!nextId || nextId === playerSource) return;
+      clearFailoverSource(`movie_${item.id}_${dubMode}`);
+      setWebviewLoading(true);
+      setPlayerSource(nextId);
+      storage.set(STORAGE_KEYS.PLAYER_SOURCE, nextId);
+      setM3u8Url(null);
+      setInterceptedSubs([]);
+      resolvedPlayerUrlRef.current = null;
+      setResolvedPlayerUrl(null);
+      resolvingUrlRef.current = false;
+      setResolvingUrl(false);
+      setResolveError(null);
+    });
     const wv = webviewRef.current;
     if (!wv) return;
     let settled = false;
@@ -704,6 +719,7 @@ export default function MoviePage({
     wv.addEventListener("did-finish-load", onFinish);
     wv.addEventListener("did-fail-load", onFail);
     return () => {
+      if (switchH) window.electron?.offSwitchProvider?.(switchH);
       clearTimeout(failTimer);
       wv.removeEventListener("did-finish-load", onFinish);
       wv.removeEventListener("did-fail-load", onFail);

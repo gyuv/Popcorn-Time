@@ -322,6 +322,13 @@
     },
     onUpdateProgress: (cb) => addListener("update-progress", cb),
     offUpdateProgress: (h) => removeListener("update-progress", h),
+    setCurrentProvider: (providerId) => {
+      try {
+        bridge.setCurrentProvider?.(String(providerId || ""));
+      } catch {}
+    },
+    onSwitchProvider: (cb) => addListener("switch-provider", cb),
+    offSwitchProvider: (h) => removeListener("switch-provider", h),
 
     // Scheduled backups (desktop filesystem only)
     getScheduledBackupSettings: async () => ({

@@ -1354,6 +1354,23 @@ export default function TVPage({
   // Also poll for video duration so AniSkip markers appear without waiting for the 5s progress tick.
   useEffect(() => {
     if (!playing) return;
+    window.electron?.setCurrentProvider?.(playerSource);
+    const switchH = window.electron?.onSwitchProvider?.((nextId) => {
+      if (!nextId || nextId === playerSource) return;
+      clearFailoverSource(
+        `tv_${item.id}_s${selectedEp?.season_number}_e${selectedEp?.episode_number}_${dubMode}`,
+      );
+      setWebviewLoading(true);
+      setPlayerSource(nextId);
+      storage.set(STORAGE_KEYS.PLAYER_SOURCE, nextId);
+      setM3u8Url(null);
+      setInterceptedSubs([]);
+      resolvedPlayerUrlRef.current = null;
+      setResolvedPlayerUrl(null);
+      resolvingUrlRef.current = false;
+      setResolvingUrl(false);
+      setResolveError(null);
+    });
     const wv = webviewRef.current;
     if (!wv) return;
     let settled = false;
@@ -1416,6 +1433,7 @@ export default function TVPage({
         }, 1000);
 
     return () => {
+      if (switchH) window.electron?.offSwitchProvider?.(switchH);
       clearTimeout(failTimer);
       wv.removeEventListener("did-finish-load", onFinish);
       wv.removeEventListener("did-fail-load", onFail);
