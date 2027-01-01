@@ -2195,7 +2195,10 @@ export default function TVPage({
                   <div
                     style={{
                       position: "absolute",
-                      inset: 0,
+                      top: 0,
+                      right: 0,
+                      bottom: 0,
+                      left: 0,
                       zIndex: 10,
                       display: "flex",
                       flexDirection: "column",
@@ -2226,7 +2229,10 @@ export default function TVPage({
                   <div
                     style={{
                       position: "absolute",
-                      inset: 0,
+                      top: 0,
+                      right: 0,
+                      bottom: 0,
+                      left: 0,
                       zIndex: 10,
                       display: "flex",
                       flexDirection: "column",
@@ -2254,7 +2260,10 @@ export default function TVPage({
                   <div
                     style={{
                       position: "absolute",
-                      inset: 0,
+                      top: 0,
+                      right: 0,
+                      bottom: 0,
+                      left: 0,
                       zIndex: 11,
                       display: "flex",
                       flexDirection: "column",
@@ -2279,7 +2288,10 @@ export default function TVPage({
                   <div
                     style={{
                       position: "absolute",
-                      inset: 0,
+                      top: 0,
+                      right: 0,
+                      bottom: 0,
+                      left: 0,
                       zIndex: 20,
                       display: "flex",
                       flexDirection: "column",
@@ -2324,7 +2336,10 @@ export default function TVPage({
                     className="tv-upnext-overlay"
                     style={{
                       position: "fixed",
-                      inset: 0,
+                      top: 0,
+                      right: 0,
+                      bottom: 0,
+                      left: 0,
                       zIndex: 5500,
                       display: "flex",
                       justifyContent:
@@ -2528,7 +2543,10 @@ export default function TVPage({
                   sandbox="allow-scripts allow-same-origin allow-forms"
                   style={{
                     position: "absolute",
-                    inset: 0,
+                    top: 0,
+                    right: 0,
+                    bottom: 0,
+                    left: 0,
                     width: "100%",
                     height: "100%",
                     border: "none",

@@ -220,7 +220,10 @@ export default function TrailerModal({ trailerKey, title, onClose }) {
             <div
               style={{
                 position: "absolute",
-                inset: 0,
+                top: 0,
+                right: 0,
+                bottom: 0,
+                left: 0,
                 zIndex: 2,
                 display: "flex",
                 flexDirection: "column",
@@ -256,7 +259,10 @@ export default function TrailerModal({ trailerKey, title, onClose }) {
               allowpopups="false"
               style={{
                 position: "absolute",
-                inset: 0,
+                top: 0,
+                right: 0,
+                bottom: 0,
+                left: 0,
                 width: "100%",
                 height: "100%",
                 border: "none",

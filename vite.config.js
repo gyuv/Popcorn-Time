@@ -15,8 +15,11 @@ export default defineConfig(({ mode }) => {
       __APP_VERSION__: JSON.stringify(pkg.version || "0.0.0"),
     },
     build: {
+      target: "chrome64",
+      cssTarget: "chrome64",
       minify: "terser",
       terserOptions: {
+        ecma: 2018,
         compress: {
           drop_console: isDist,
           drop_debugger: isDist,

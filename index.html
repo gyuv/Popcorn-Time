@@ -11,6 +11,123 @@
         <link rel="icon" type="image/png" href="./logo.png" />
         <link rel="apple-touch-icon" href="./logo.png" />
         <link rel="manifest" href="./manifest.webmanifest" />
+        <script>
+            (function () {
+                if (typeof globalThis === "undefined") { window.globalThis = window; }
+                if (!Object.fromEntries) {
+                    Object.fromEntries = function (entries) {
+                        var obj = {};
+                        if (!entries) return obj;
+                        for (var i = 0; i < entries.length; i++) {
+                            var pair = entries[i];
+                            if (pair && pair.length >= 2) obj[pair[0]] = pair[1];
+                        }
+                        if (typeof Symbol !== "undefined" && entries[Symbol.iterator] && !Array.isArray(entries)) {
+                            var it = entries[Symbol.iterator](), step;
+                            while (!(step = it.next()).done) {
+                                if (step.value && step.value.length >= 2) obj[step.value[0]] = step.value[1];
+                            }
+                        }
+                        return obj;
+                    };
+                }
+                if (!Array.prototype.flat) {
+                    Array.prototype.flat = function (depth) {
+                        var d = depth === undefined ? 1 : Number(depth);
+                        var res = [];
+                        (function flatten(arr, cur) {
+                            for (var i = 0; i < arr.length; i++) {
+                                if (i in arr) {
+                                    if (Array.isArray(arr[i]) && cur > 0) flatten(arr[i], cur - 1);
+                                    else res.push(arr[i]);
+                                }
+                            }
+                        })(this, d);
+                        return res;
+                    };
+                }
+                if (!Array.prototype.flatMap) {
+                    Array.prototype.flatMap = function (fn, thisArg) {
+                        return this.map(fn, thisArg).flat(1);
+                    };
+                }
+                if (!String.prototype.replaceAll) {
+                    String.prototype.replaceAll = function (search, replacement) {
+                        if (search instanceof RegExp) return this.replace(search, replacement);
+                        return this.split(search).join(replacement);
+                    };
+                }
+                if (!Array.prototype.at) {
+                    Array.prototype.at = function (n) {
+                        n = Math.trunc(n) || 0;
+                        if (n < 0) n += this.length;
+                        if (n < 0 || n >= this.length) return undefined;
+                        return this[n];
+                    };
+                }
+                if (!String.prototype.at) {
+                    String.prototype.at = function (n) {
+                        n = Math.trunc(n) || 0;
+                        if (n < 0) n += this.length;
+                        if (n < 0 || n >= this.length) return undefined;
+                        return this[n];
+                    };
+                }
+                if (!Promise.allSettled) {
+                    Promise.allSettled = function (promises) {
+                        return Promise.all(Array.from(promises).map(function (p) {
+                            return Promise.resolve(p).then(
+                                function (value) { return { status: "fulfilled", value: value }; },
+                                function (reason) { return { status: "rejected", reason: reason }; }
+                            );
+                        }));
+                    };
+                }
+                if (!Promise.any) {
+                    Promise.any = function (promises) {
+                        return new Promise(function (resolve, reject) {
+                            var list = Array.from(promises);
+                            if (list.length === 0) {
+                                reject(new Error("All promises were rejected"));
+                                return;
+                            }
+                            var errors = new Array(list.length);
+                            var remaining = list.length;
+                            var settled = false;
+                            list.forEach(function (p, i) {
+                                Promise.resolve(p).then(
+                                    function (val) {
+                                        if (!settled) {
+                                            settled = true;
+                                            resolve(val);
+                                        }
+                                    },
+                                    function (err) {
+                                        errors[i] = err;
+                                        remaining -= 1;
+                                        if (remaining === 0 && !settled) {
+                                            var agg = new Error("All promises were rejected");
+                                            agg.name = "AggregateError";
+                                            agg.errors = errors;
+                                            reject(agg);
+                                        }
+                                    }
+                                );
+                            });
+                        });
+                    };
+                }
+                if (typeof AbortSignal !== "undefined" && !AbortSignal.timeout) {
+                    AbortSignal.timeout = function (ms) {
+                        var controller = new AbortController();
+                        setTimeout(function () {
+                            controller.abort(new DOMException("The operation timed out.", "TimeoutError"));
+                        }, ms);
+                        return controller.signal;
+                    };
+                }
+            })();
+        </script>
     </head>
     <body>
         <div id="root"></div>

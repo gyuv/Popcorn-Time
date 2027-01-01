@@ -12,6 +12,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.InputDevice
@@ -21,6 +22,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
+import android.webkit.ConsoleMessage
+import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -38,11 +41,14 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.webkit.WebViewAssetLoader
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 class MainActivity : AppCompatActivity() {
 
@@ -53,6 +59,226 @@ class MainActivity : AppCompatActivity() {
     private lateinit var playerOsdView: TextView
     private lateinit var playerHudBar: LinearLayout
     private lateinit var hudResumeBtn: Button
+
+    private val httpProxyClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build()
+    }
+
+    private fun proxyWebRequest(request: WebResourceRequest): WebResourceResponse? {
+        val url = request.url.toString()
+        val host = request.url.host?.lowercase() ?: return null
+        if (host == "appassets.androidplatform.net" || host == "localhost" || host == "127.0.0.1") {
+            return null
+        }
+        val scheme = request.url.scheme?.lowercase() ?: return null
+        if (scheme != "https" && scheme != "http") return null
+
+        val method = request.method.uppercase()
+        if (method == "OPTIONS") {
+            val corsHeaders = mapOf(
+                "Access-Control-Allow-Origin" to "*",
+                "Access-Control-Allow-Methods" to "GET, POST, PUT, DELETE, OPTIONS",
+                "Access-Control-Allow-Headers" to "*",
+                "Access-Control-Max-Age" to "86400"
+            )
+            return WebResourceResponse(
+                "text/plain",
+                "utf-8",
+                204,
+                "No Content",
+                corsHeaders,
+                ByteArrayInputStream(ByteArray(0))
+            )
+        }
+        if (method != "GET" && method != "HEAD") return null
+
+        val pathLower = (request.url.path ?: "").lowercase()
+        if (pathLower.endsWith(".mp4") || pathLower.endsWith(".mkv") || pathLower.endsWith(".webm") || pathLower.endsWith(".ts")) {
+            return null
+        }
+
+        return try {
+            val reqBuilder = Request.Builder().url(url)
+            if (method == "HEAD") reqBuilder.head() else reqBuilder.get()
+            request.requestHeaders?.forEach { (k, v) ->
+                val kl = k.lowercase()
+                if (kl != "host" && kl != "connection" && kl != "content-length" && kl != "accept-encoding" && kl != "origin" && kl != "referer") {
+                    reqBuilder.header(k, v)
+                }
+            }
+            httpProxyClient.newCall(reqBuilder.build()).execute().use { res ->
+                val contentType = res.body?.contentType()
+                val mimeType = contentType?.let { "${it.type}/${it.subtype}" }
+                    ?: when {
+                        pathLower.endsWith(".png") -> "image/png"
+                        pathLower.endsWith(".jpg") || pathLower.endsWith(".jpeg") -> "image/jpeg"
+                        pathLower.endsWith(".webp") -> "image/webp"
+                        pathLower.endsWith(".svg") -> "image/svg+xml"
+                        else -> "application/json"
+                    }
+                val charset = contentType?.charset()?.name()
+                val headers = LinkedHashMap<String, String>()
+                for (i in 0 until res.headers.size) {
+                    val name = res.headers.name(i)
+                    val nl = name.lowercase()
+                    if (nl != "content-encoding" &&
+                        nl != "transfer-encoding" &&
+                        nl != "content-length" &&
+                        !nl.startsWith("access-control-allow-")
+                    ) {
+                        headers[name] = res.headers.value(i)
+                    }
+                }
+                headers["Access-Control-Allow-Origin"] = "*"
+                headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, DELETE, OPTIONS"
+                headers["Access-Control-Allow-Headers"] = "*"
+
+                val bytes = if (method == "HEAD" || res.code == 204 || res.code == 304) {
+                    ByteArray(0)
+                } else {
+                    res.body?.bytes() ?: ByteArray(0)
+                }
+                val reason = res.message.ifBlank { if (res.isSuccessful) "OK" else "Error" }
+                WebResourceResponse(
+                    mimeType,
+                    charset,
+                    res.code,
+                    reason,
+                    headers,
+                    ByteArrayInputStream(bytes)
+                )
+            }
+        } catch (e: Exception) {
+            Log.e("PopcornTV", "OkHttp proxy failed for $url: ${e.javaClass.simpleName}: ${e.message}")
+            null
+        }
+    }
+
+    private fun patchEmbedJsForOldWebView(js: String): String {
+        return js.replace(
+            Regex("([A-Za-z_\\$][A-Za-z0-9_\\$]*)\\.setPointerCapture\\?\\.\\("),
+            "$1.setPointerCapture&&$1.setPointerCapture("
+        )
+    }
+
+    private fun proxyPlayerRequest(request: WebResourceRequest): WebResourceResponse? {
+        val url = request.url.toString()
+        val host = request.url.host?.lowercase() ?: return null
+        if (host == "appassets.androidplatform.net" || host == "localhost" || host == "127.0.0.1") {
+            return null
+        }
+        val scheme = request.url.scheme?.lowercase() ?: return null
+        if (scheme != "https" && scheme != "http") return null
+
+        val method = request.method.uppercase()
+        val reqOrigin = request.requestHeaders?.get("Origin")
+            ?: request.requestHeaders?.get("origin")
+        if (method == "OPTIONS") {
+            val corsHeaders = mapOf(
+                "Access-Control-Allow-Origin" to (reqOrigin ?: "*"),
+                "Access-Control-Allow-Methods" to "GET, POST, PUT, DELETE, OPTIONS",
+                "Access-Control-Allow-Headers" to "*",
+                "Access-Control-Allow-Credentials" to "true",
+                "Access-Control-Max-Age" to "86400"
+            )
+            return WebResourceResponse(
+                "text/plain",
+                "utf-8",
+                204,
+                "No Content",
+                corsHeaders,
+                ByteArrayInputStream(ByteArray(0))
+            )
+        }
+        if (method != "GET" && method != "HEAD") return null
+
+        val pathLower = (request.url.path ?: "").lowercase()
+        val isVidriftHost = host == "embed.vidrift.net" || host.endsWith(".vidrift.net")
+        val isJsPath = pathLower.endsWith(".js")
+        // Keep embed.vidrift.net HTML/API on WebView's own cookie stack (already TLS-compatible),
+        // while patching its .js scripts for Chrome 66 and proxying external CDNs via OkHttp.
+        if (isVidriftHost && !isJsPath) return null
+
+        return try {
+            val reqBuilder = Request.Builder().url(url)
+            if (method == "HEAD") reqBuilder.head() else reqBuilder.get()
+            var hasCookie = false
+            request.requestHeaders?.forEach { (k, v) ->
+                val kl = k.lowercase()
+                if (kl != "host" && kl != "connection" && kl != "content-length" && kl != "accept-encoding") {
+                    if (kl == "cookie") hasCookie = true
+                    reqBuilder.header(k, v)
+                }
+            }
+            if (!hasCookie) {
+                val cmCookie = try { CookieManager.getInstance().getCookie(url) } catch (_: Exception) { null }
+                if (!cmCookie.isNullOrBlank()) reqBuilder.header("Cookie", cmCookie)
+            }
+            val res = httpProxyClient.newCall(reqBuilder.build()).execute()
+            val contentType = res.body?.contentType()
+            val mimeType = contentType?.let { "${it.type}/${it.subtype}" }
+                ?: when {
+                    isJsPath -> "application/javascript"
+                    pathLower.endsWith(".m3u8") -> "application/vnd.apple.mpegurl"
+                    pathLower.endsWith(".ts") -> "video/mp2t"
+                    pathLower.endsWith(".vtt") -> "text/vtt"
+                    pathLower.endsWith(".srt") -> "text/plain"
+                    pathLower.endsWith(".css") -> "text/css"
+                    pathLower.endsWith(".png") -> "image/png"
+                    pathLower.endsWith(".jpg") || pathLower.endsWith(".jpeg") -> "image/jpeg"
+                    else -> "application/octet-stream"
+                }
+            val charset = contentType?.charset()?.name() ?: if (isJsPath) "utf-8" else null
+            val headers = LinkedHashMap<String, String>()
+            for (i in 0 until res.headers.size) {
+                val name = res.headers.name(i)
+                val nl = name.lowercase()
+                if (nl == "set-cookie") {
+                    try { CookieManager.getInstance().setCookie(url, res.headers.value(i)) } catch (_: Exception) {}
+                }
+                if (nl != "content-encoding" &&
+                    nl != "transfer-encoding" &&
+                    nl != "content-length" &&
+                    !nl.startsWith("access-control-allow-")
+                ) {
+                    headers[name] = res.headers.value(i)
+                }
+            }
+            headers["Access-Control-Allow-Origin"] = reqOrigin ?: "*"
+            headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, DELETE, OPTIONS"
+            headers["Access-Control-Allow-Headers"] = "*"
+            headers["Access-Control-Allow-Credentials"] = "true"
+
+            val reason = res.message.ifBlank { if (res.isSuccessful) "OK" else "Error" }
+            if (isVidriftHost && isJsPath && method == "GET") {
+                val rawJs = res.use { it.body?.string() ?: "" }
+                val patched = patchEmbedJsForOldWebView(rawJs)
+                WebResourceResponse(
+                    "application/javascript",
+                    "utf-8",
+                    res.code,
+                    reason,
+                    headers,
+                    ByteArrayInputStream(patched.toByteArray(Charsets.UTF_8))
+                )
+            } else if (method == "HEAD" || res.code == 204 || res.code == 304) {
+                res.close()
+                WebResourceResponse(mimeType, charset, res.code, reason, headers, ByteArrayInputStream(ByteArray(0)))
+            } else {
+                val stream = res.body?.byteStream() ?: ByteArrayInputStream(ByteArray(0))
+                WebResourceResponse(mimeType, charset, res.code, reason, headers, stream)
+            }
+        } catch (e: Exception) {
+            Log.e("PopcornTV-Player", "OkHttp player proxy failed for $url: ${e.javaClass.simpleName}: ${e.message}")
+            null
+        }
+    }
     private lateinit var hudButtons: List<Button>
     private lateinit var playerCursorView: View
     private var customView: View? = null
@@ -685,7 +911,7 @@ class MainActivity : AppCompatActivity() {
                     view: WebView?,
                     request: WebResourceRequest
                 ): WebResourceResponse? {
-                    return assetLoader.shouldInterceptRequest(request.url)
+                    return assetLoader.shouldInterceptRequest(request.url) ?: proxyWebRequest(request)
                 }
 
                 override fun shouldOverrideUrlLoading(
@@ -698,7 +924,17 @@ class MainActivity : AppCompatActivity() {
                     return true
                 }
             }
-            webChromeClient = WebChromeClient()
+            webChromeClient = object : WebChromeClient() {
+                override fun onConsoleMessage(consoleMessage: android.webkit.ConsoleMessage?): Boolean {
+                    if (consoleMessage != null) {
+                        android.util.Log.e(
+                            "PopcornTV",
+                            "${consoleMessage.messageLevel()}: ${consoleMessage.message()} (${consoleMessage.sourceId()}:${consoleMessage.lineNumber()})"
+                        )
+                    }
+                    return super.onConsoleMessage(consoleMessage)
+                }
+            }
         }
 
         playerWebView = WebView(this).apply {
@@ -742,6 +978,14 @@ class MainActivity : AppCompatActivity() {
                     customViewCallback?.onCustomViewHidden()
                     customViewCallback = null
                     emitToMain("webview-leave-fullscreen", "null")
+                }
+
+                override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
+                    consoleMessage?.let {
+                        val level = it.messageLevel().name
+                        Log.d("PopcornTV-Player", "$level: ${it.message()} (${it.sourceId()}:${it.lineNumber()})")
+                    }
+                    return super.onConsoleMessage(consoleMessage)
                 }
             }
         }
@@ -930,7 +1174,7 @@ class MainActivity : AppCompatActivity() {
                 val payload = JSONObject().put("url", url).put("lang", lang).toString()
                 emitToMain("subtitle-found", payload)
             }
-            return super.shouldInterceptRequest(view, request)
+            return proxyPlayerRequest(request) ?: super.shouldInterceptRequest(view, request)
         }
 
         override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest): Boolean {
@@ -1343,21 +1587,19 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         } else {
-            if (!mainWebView.hasFocus()) {
-                mainWebView.requestFocus()
-            }
-            when (event.keyCode) {
-                KeyEvent.KEYCODE_DPAD_UP -> {
-                    if (event.action == KeyEvent.ACTION_DOWN) dispatchUiDirection("up", event.repeatCount > 0)
-                    return true
-                }
-                KeyEvent.KEYCODE_DPAD_DOWN -> {
-                    if (event.action == KeyEvent.ACTION_DOWN) dispatchUiDirection("down", event.repeatCount > 0)
-                    return true
-                }
-            }
             if (!textInputFocused) {
+                if (!mainWebView.hasFocus()) {
+                    mainWebView.requestFocus()
+                }
                 when (event.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_UP -> {
+                        if (event.action == KeyEvent.ACTION_DOWN) dispatchUiDirection("up", event.repeatCount > 0)
+                        return true
+                    }
+                    KeyEvent.KEYCODE_DPAD_DOWN -> {
+                        if (event.action == KeyEvent.ACTION_DOWN) dispatchUiDirection("down", event.repeatCount > 0)
+                        return true
+                    }
                     KeyEvent.KEYCODE_DPAD_LEFT -> {
                         if (event.action == KeyEvent.ACTION_DOWN) dispatchUiDirection("left", event.repeatCount > 0)
                         return true

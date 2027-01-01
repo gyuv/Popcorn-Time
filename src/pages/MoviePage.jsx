@@ -799,7 +799,7 @@ export default function MoviePage({
         try {
           webviewRef.current
             ?.executeJavaScript(
-              `(() => { const v = document.querySelector('video'); if (v) { v._internalSeekAt = Date.now(); v.currentTime = 0; v.play?.().catch?.(()=>{}); } })()`,
+              `(() => { const v = document.querySelector('video'); if (v) { v._internalSeekAt = Date.now(); v.currentTime = 0; var p = v.play && v.play(); if (p && p.catch) p.catch(function(){}); } })()`,
             )
             ?.catch(() => {});
         } catch {}
@@ -1145,7 +1145,10 @@ export default function MoviePage({
               <div
                 style={{
                   position: "absolute",
-                  inset: 0,
+                  top: 0,
+                  right: 0,
+                  bottom: 0,
+                  left: 0,
                   zIndex: 10,
                   display: "flex",
                   flexDirection: "column",
@@ -1176,7 +1179,10 @@ export default function MoviePage({
               <div
                 style={{
                   position: "absolute",
-                  inset: 0,
+                  top: 0,
+                  right: 0,
+                  bottom: 0,
+                  left: 0,
                   zIndex: 10,
                   display: "flex",
                   flexDirection: "column",
@@ -1204,7 +1210,10 @@ export default function MoviePage({
               <div
                 style={{
                   position: "absolute",
-                  inset: 0,
+                  top: 0,
+                  right: 0,
+                  bottom: 0,
+                  left: 0,
                   zIndex: 11,
                   display: "flex",
                   flexDirection: "column",
@@ -1229,7 +1238,10 @@ export default function MoviePage({
               <div
                 style={{
                   position: "absolute",
-                  inset: 0,
+                  top: 0,
+                  right: 0,
+                  bottom: 0,
+                  left: 0,
                   zIndex: 20,
                   display: "flex",
                   flexDirection: "column",
@@ -1289,7 +1301,10 @@ export default function MoviePage({
               sandbox="allow-scripts allow-same-origin allow-forms"
               style={{
                 position: "absolute",
-                inset: 0,
+                top: 0,
+                right: 0,
+                bottom: 0,
+                left: 0,
                 width: "100%",
                 height: "100%",
                 border: "none",

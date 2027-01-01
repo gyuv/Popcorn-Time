@@ -335,7 +335,7 @@ object AdBlocker {
                 body * { visibility: hidden !important; }
                 section.player_section, section.player_section * { visibility: visible !important; }
                 section.player_section {
-                  position: fixed !important; inset: 0 !important;
+                  position: fixed !important; top: 0 !important; right: 0 !important; bottom: 0 !important; left: 0 !important;
                   width: 100vw !important; height: 100vh !important;
                   max-width: none !important; margin: 0 !important;
                   z-index: 2147483647 !important; background: #000 !important; overflow: auto !important;

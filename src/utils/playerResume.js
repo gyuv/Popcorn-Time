@@ -80,7 +80,7 @@ export function buildProgressQueryScript() {
       duration: v.duration,
       ended: false,
       recentUserSeek: v._lastUserSeek ? (Date.now() - v._lastUserSeek < 6000) : false,
-      lastUserSeekTo: v._lastUserSeekTo ?? null,
+      lastUserSeekTo: v._lastUserSeekTo != null ? v._lastUserSeekTo : null,
     };
   })()`;
 }

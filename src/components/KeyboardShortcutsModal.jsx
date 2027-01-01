@@ -14,7 +14,10 @@ export default function KeyboardShortcutsModal({ onClose }) {
       onClick={onClose}
       style={{
         position: "fixed",
-        inset: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+        left: 0,
         zIndex: 5000,
         background: "rgba(0,0,0,0.72)",
         backdropFilter: "blur(8px)",

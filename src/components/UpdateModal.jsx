@@ -529,7 +529,10 @@ export default function UpdateModal({
       onClick={busy ? undefined : handleCancel}
       style={{
         position: "fixed",
-        inset: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+        left: 0,
         zIndex: 6000,
         background: "rgba(0,0,0,0.78)",
         backdropFilter: "blur(10px)",
