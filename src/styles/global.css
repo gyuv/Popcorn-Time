@@ -3332,7 +3332,9 @@ kbd {
     border: 1px solid var(--border);
     border-radius: 10px;
     padding: 6px;
-    min-width: 180px;
+    min-width: 195px;
+    max-height: 65vh;
+    overflow-y: auto;
     box-shadow: 0 12px 32px rgba(14, 14, 16, 0.60);
     display: flex;
     flex-direction: column;
@@ -4308,7 +4310,8 @@ html[data-player-fullscreen="1"] .tv-topbar {
 
 .tv-hero-bg {
     position: absolute;
-    top: 0; right: 0; bottom: 0; left: 0;
+    top: 0; right: 0; bottom: 0; left: auto;
+    width: 82%;
     background-size: cover;
     background-position: center 22%;
     transition: background-image 0.5s ease;
@@ -4319,8 +4322,9 @@ html[data-player-fullscreen="1"] .tv-topbar {
     position: absolute;
     top: 0; right: 0; bottom: 0; left: 0;
     background:
-        linear-gradient(90deg, rgba(14, 14, 16, 0.96) 0%, rgba(14, 14, 16, 0.78) 46%, rgba(14, 14, 16, 0.15) 100%),
-        linear-gradient(0deg, rgba(14, 14, 16, 0.98) 0%, rgba(14, 14, 16, 0.35) 55%, transparent 100%);
+        radial-gradient(ellipse at 72% 28%, rgba(255, 191, 71, 0.14) 0%, transparent 60%),
+        linear-gradient(90deg, #0e0e10 0%, #0e0e10 18%, rgba(14, 14, 16, 0.88) 38%, rgba(14, 14, 16, 0.25) 70%, rgba(14, 14, 16, 0.08) 100%),
+        linear-gradient(0deg, #0e0e10 0%, rgba(14, 14, 16, 0.42) 48%, transparent 100%);
 }
 
 .tv-hero-content {

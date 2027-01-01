@@ -716,6 +716,12 @@ export default function App() {
     }
   }, [page, selected, watchingEpisode, discordSettings]);
   useEffect(() => {
+    // One-time v2.7.4 migration to Afterlight Obsidian & Gold UI
+    if (!localStorage.getItem("popcorntime_afterlight_v274_migrated")) {
+      localStorage.setItem("popcorntime_afterlight_v274_migrated", "1");
+      storage.set(STORAGE_KEYS.ACCENT_COLOR, "afterlight");
+      storage.set(STORAGE_KEYS.THEME, "afterlight");
+    }
     // Accent colour
     const accent = storage.get(STORAGE_KEYS.ACCENT_COLOR) || "afterlight";
     applyAccentColor(accent);
