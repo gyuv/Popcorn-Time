@@ -1695,39 +1695,36 @@ class MainActivity : AppCompatActivity() {
             }
         } else {
             // An open keyboard handles the remote before this method is called. A key
-            // that still arrives means it is closed, even if a text field has focus,
-            // so the D-pad must always move through the app. Left and right stay
-            // with the field (the page decides), as does Enter on a real keyboard.
-            val isTyping = textInputFocused && when (event.keyCode) {
-                KeyEvent.KEYCODE_DPAD_UP,
-                KeyEvent.KEYCODE_DPAD_DOWN,
-                KeyEvent.KEYCODE_DPAD_CENTER -> false
-                else -> true
+            // that still arrives means it is closed, even if a text field has focus.
+            if (!mainWebView.hasFocus()) {
+                mainWebView.requestFocus()
             }
-            if (!isTyping) {
-                if (!mainWebView.hasFocus()) {
-                    mainWebView.requestFocus()
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_UP -> {
+                    if (event.action == KeyEvent.ACTION_DOWN) dispatchUiDirection("up", event.repeatCount > 0)
+                    return true
                 }
-                when (event.keyCode) {
-                    KeyEvent.KEYCODE_DPAD_UP -> {
-                        if (event.action == KeyEvent.ACTION_DOWN) dispatchUiDirection("up", event.repeatCount > 0)
-                        return true
-                    }
-                    KeyEvent.KEYCODE_DPAD_DOWN -> {
-                        if (event.action == KeyEvent.ACTION_DOWN) dispatchUiDirection("down", event.repeatCount > 0)
-                        return true
-                    }
-                    KeyEvent.KEYCODE_DPAD_LEFT -> {
+                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    if (event.action == KeyEvent.ACTION_DOWN) dispatchUiDirection("down", event.repeatCount > 0)
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_LEFT -> {
+                    if (!textInputFocused) {
                         if (event.action == KeyEvent.ACTION_DOWN) dispatchUiDirection("left", event.repeatCount > 0)
                         return true
                     }
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                }
+                KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    if (!textInputFocused) {
                         if (event.action == KeyEvent.ACTION_DOWN) dispatchUiDirection("right", event.repeatCount > 0)
                         return true
                     }
-                    KeyEvent.KEYCODE_DPAD_CENTER,
-                    KeyEvent.KEYCODE_ENTER,
-                    KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                }
+                KeyEvent.KEYCODE_DPAD_CENTER,
+                KeyEvent.KEYCODE_ENTER,
+                KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                    // The remote's OK reopens the keyboard; Enter on a real one submits.
+                    if (!textInputFocused || event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER) {
                         if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                             mainWebView.evaluateJavascript("window.__tvOnEnter && window.__tvOnEnter()", null)
                         }
