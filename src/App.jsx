@@ -38,7 +38,6 @@ import UpdateModal from "./components/UpdateModal";
 import TvPreferencesModal from "./components/TvPreferencesModal";
 import IosWebAppModal from "./components/IosWebAppModal";
 import { CheckIcon, FilmIcon } from "./components/Icons";
-import { loadTvPrefs, applyTvThemePreset } from "./utils/tvPrefs";
 import {
   ensureInitialFocus,
   dismissActiveOverlay,
@@ -80,12 +79,6 @@ export default function App() {
   const [showPrefs, setShowPrefs] = useState(false);
   const [showIosGuide, setShowIosGuide] = useState(false);
   const [platform, setPlatform] = useState(null);
-
-  useEffect(() => {
-    if (isAndroidTv()) {
-      applyTvThemePreset(loadTvPrefs().themePreset);
-    }
-  }, []);
 
   const pendingRestoreRef = useRef(null);
   const homeReturnRef = useRef(null);
@@ -1234,6 +1227,17 @@ export default function App() {
     () => ({ isSaved, toggle: toggleSave }),
     [isSaved, toggleSave],
   );
+  // Shown before anything is typed: movies and series, alternating.
+  const searchSuggestions = useMemo(
+    () =>
+      trending.slice(0, 9).flatMap((m, i) =>
+        [
+          { ...m, media_type: "movie" },
+          trendingTV[i] && { ...trendingTV[i], media_type: "tv" },
+        ].filter(Boolean),
+      ),
+    [trending, trendingTV],
+  );
   const openSearch = useCallback(() => setShowSearch(true), []);
 
   // Stable handler
@@ -1442,6 +1446,7 @@ export default function App() {
 
         {showSearch && (
           <SearchModal
+            suggestions={searchSuggestions}
             apiKey={apiKey}
             onSelect={handleSelectResult}
             onClose={() => setShowSearch(false)}

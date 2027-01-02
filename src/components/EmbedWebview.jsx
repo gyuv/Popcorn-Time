@@ -4,7 +4,7 @@ import {
   useImperativeHandle,
   useRef,
 } from "react";
-import { isAndroidApp, isElectronDesktop } from "../utils/platform";
+import { isAndroidApp, isElectronDesktop, nativePixelRatio } from "../utils/platform";
 import { getPreferredAudioLang } from "./AudioPrefButton";
 import {
   pickPreferredAudioIndex,
@@ -318,7 +318,7 @@ const AndroidEmbedWebview = forwardRef(function AndroidEmbedWebview(
     const occludedByOverlay = inTrailer
       ? !!document.querySelector(".source-dropdown, .context-menu, .pop-menu")
       : !!document.querySelector(
-          ".modal-overlay, .source-dropdown, .context-menu, .pop-menu, .trailer-overlay, .tv-upnext-overlay, .cast-overlay, .blocked-modal-overlay",
+          ".modal-overlay, .tv-search-overlay, .source-dropdown, .context-menu, .pop-menu, .trailer-overlay, .tv-upnext-overlay, .cast-overlay, .blocked-modal-overlay",
         );
     const visible =
       !occludedByOverlay &&
@@ -328,7 +328,7 @@ const AndroidEmbedWebview = forwardRef(function AndroidEmbedWebview(
       rect.width > 10 &&
       rect.height > 10 &&
       currentSrcRef.current !== "about:blank";
-    const dpr = window.devicePixelRatio || 1;
+    const dpr = nativePixelRatio();
     bridge.setPlayerBounds(
       Math.round(rect.left * dpr),
       Math.round(rect.top * dpr),

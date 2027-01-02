@@ -27,6 +27,16 @@ export function isAndroidMobile() {
   return getAndroidDeviceType() === "mobile";
 }
 
+/** Native pixels per CSS pixel, for handing page positions to the Android shell. */
+export function nativePixelRatio() {
+  const dpr = window.devicePixelRatio || 1;
+  if (!isAndroidTv()) return dpr;
+  // TV pages are laid out at a fixed width and scaled to the screen.
+  const width = Number(window.AndroidBridge.getViewWidth?.()) || 0;
+  if (width > 0) return width / window.innerWidth;
+  return dpr * (window.visualViewport?.scale || 1);
+}
+
 export function isElectronDesktop() {
   return (
     typeof window !== "undefined" &&

@@ -1,5 +1,7 @@
 import { useState, useEffect, useMemo } from "react";
 import MediaCard from "./MediaCard";
+import ToolTiles from "./home/ToolTiles";
+import { useTitleLogo } from "../utils/useTitleLogo";
 import {
   PlayIcon,
   StarIcon,
@@ -55,6 +57,12 @@ export default function TvHomeView({
   favorites,
   apiKey,
   onOpenPrefs,
+  tonight,
+  pool,
+  rowStyle,
+  layout,
+  onNavigate,
+  active = true,
 }) {
   const [prefs, setPrefs] = useState(loadTvPrefs);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -108,7 +116,9 @@ export default function TvHomeView({
       tmdbFetch(
         `/discover/movie?sort_by=popularity.desc&vote_count.gte=20${langQueryParam}&page=1`,
         apiKey,
-      ).then((d) => (d.results || []).map((i) => ({ ...i, media_type: "movie" }))),
+      ).then((d) =>
+        (d.results || []).map((i) => ({ ...i, media_type: "movie" })),
+      ),
       tmdbFetch(
         `/discover/tv?sort_by=popularity.desc&vote_count.gte=15${langQueryParam}&page=1`,
         apiKey,
@@ -116,7 +126,9 @@ export default function TvHomeView({
       tmdbFetch(
         `/discover/movie?sort_by=vote_average.desc&vote_count.gte=100${langQueryParam}&page=1`,
         apiKey,
-      ).then((d) => (d.results || []).map((i) => ({ ...i, media_type: "movie" }))),
+      ).then((d) =>
+        (d.results || []).map((i) => ({ ...i, media_type: "movie" })),
+      ),
     ])
       .then(([movies, tv, topM]) => {
         if (cancelled) return;
@@ -181,19 +193,20 @@ export default function TvHomeView({
       if (m[i]) out.push(m[i]);
       if (t[i]) out.push(t[i]);
     }
-    return out.filter((x) => x.backdrop_path);
-  }, [effectiveMovies, effectiveTV]);
+    return out.filter((x) => x.backdrop_path && !itemRestricted(x));
+  }, [effectiveMovies, effectiveTV, itemRestricted]);
 
   useEffect(() => {
-    if (!prefs.heroAutoCycle || heroSlides.length <= 1) return;
+    if (!active || !prefs.heroAutoCycle || heroSlides.length <= 1) return;
     const timer = setInterval(() => {
       setHeroIdx((i) => (i + 1) % heroSlides.length);
     }, 8000);
     return () => clearInterval(timer);
-  }, [prefs.heroAutoCycle, heroSlides.length]);
+  }, [active, prefs.heroAutoCycle, heroSlides.length]);
 
   const activeHero =
     heroSlides[heroIdx % Math.max(1, heroSlides.length)] || effectiveMovies[0];
+  const heroLogo = useTitleLogo(activeHero, apiKey);
 
   useEffect(() => {
     if (loading || offline || !activeHero) return;
@@ -287,10 +300,7 @@ export default function TvHomeView({
 
         const withNext = trackedEnriched
           .filter((t) => t._nextEp != null)
-          .sort(
-            (a, b) =>
-              (a._daysUntil ?? 9999) - (b._daysUntil ?? 9999),
-          );
+          .sort((a, b) => (a._daysUntil ?? 9999) - (b._daysUntil ?? 9999));
         const seen = new Set(withNext.map((i) => `tv_${i.id}`));
         const merged = [...withNext];
         for (const item of [...onTheAir, ...upcomingMovies]) {
@@ -331,6 +341,12 @@ export default function TvHomeView({
     if (!items || items.length === 0) return null;
     const useLandscape = forceLandscape || isLandscape;
     const isContinueShelf = key === "continue";
+    // Same row styles as the website; its other two need a pointer or a page.
+    const variant =
+      !forceLandscape && ["spotlight", "mosaic", "filmstrip"].includes(rowStyle)
+        ? rowStyle
+        : null;
+    const ranked = key === "trendingMovies" && !variant && !langBadgeLabel;
     const leadItem = isContinueShelf ? items[0] : null;
     return (
       <section key={key} data-shelf-id={key} className="tv-shelf">
@@ -354,8 +370,10 @@ export default function TvHomeView({
           </div>
           <span className="tv-shelf-count">{items.length} titles</span>
         </div>
-        <div className="tv-shelf-track">
-          {items.map((item) => {
+        <div
+          className={`tv-shelf-track${variant ? ` shelf-track--${variant}` : ""}${ranked ? " shelf-track--ranked" : ""}`}
+        >
+          {items.map((item, index) => {
             const type = item.media_type === "tv" ? "tv" : "movie";
             const pk =
               type === "movie"
@@ -370,7 +388,11 @@ export default function TvHomeView({
               <MediaCard
                 key={`${pk}_${item.episode ?? ""}`}
                 item={item}
-                landscape={useLandscape}
+                landscape={
+                  variant
+                    ? variant !== "spotlight" || index === 0
+                    : useLandscape
+                }
                 isContinue={isContinueShelf}
                 onClick={() => onSelect(item)}
                 progress={progress[pk] || 0}
@@ -425,6 +447,49 @@ export default function TvHomeView({
           .join(" · ")
       : null;
 
+  // Same order and visibility settings as the website.
+  const rows = {
+    continue: () =>
+      renderShelf("continue", "Continue Watching", inProgress, true),
+    favoriteShows: () =>
+      renderShelf("favoriteShows", "Favorite TV Shows", favoriteShowsEnriched),
+    upcomingReleases: () =>
+      renderShelf("upcomingReleases", "Upcoming Episodes", upcomingItems),
+    trendingMovies: () =>
+      renderShelf(
+        "trendingMovies",
+        langBadgeLabel
+          ? `Trending Movies · ${langBadgeLabel}`
+          : "Trending Movies",
+        effectiveMovies.slice(0, 14),
+      ),
+    trendingTV: () =>
+      renderShelf(
+        "trendingTV",
+        langBadgeLabel
+          ? `Trending Series · ${langBadgeLabel}`
+          : "Trending Series",
+        effectiveTV.slice(0, 14),
+      ),
+    anime: () => renderShelf("anime", "Anime Spotlight", animeItems),
+    latestMovies: () =>
+      renderShelf(
+        "latestMovies",
+        langBadgeLabel ? `Latest Movies · ${langBadgeLabel}` : "Latest Movies",
+        latestMovies,
+      ),
+    recommended: () =>
+      renderShelf("recommended", "Recommended for You", recommendedItems),
+    topRated: () =>
+      renderShelf(
+        "topRated",
+        langBadgeLabel ? `Top Rated · ${langBadgeLabel}` : "Top Rated",
+        effectiveTopRated,
+      ),
+  };
+  const row = (id) => (layout.visible[id] ? rows[id]?.() : null);
+  const continueFirst = layout.order[0] === "continue";
+
   return (
     <div className="tv-home fade-in">
       {/* ── Cinematic Multi-Slide Spotlight Hero ── */}
@@ -440,7 +505,8 @@ export default function TvHomeView({
           <div className="tv-hero-content">
             <div className="tv-hero-badges">
               <span className="tv-hero-pill tv-hero-pill--accent">
-                SPOTLIGHT · {activeHero.media_type === "tv" ? "SERIES" : "MOVIE"}
+                SPOTLIGHT ·{" "}
+                {activeHero.media_type === "tv" ? "SERIES" : "MOVIE"}
               </span>
               {activeHero.vote_average > 0 && (
                 <span className="tv-hero-pill">
@@ -463,7 +529,14 @@ export default function TvHomeView({
             </div>
 
             <h1 className="tv-hero-title">
-              {activeHero.title || activeHero.name}
+              {heroLogo ? (
+                <img
+                  src={imgUrl(heroLogo, "w500")}
+                  alt={activeHero.title || activeHero.name}
+                />
+              ) : (
+                activeHero.title || activeHero.name
+              )}
             </h1>
             <p className="tv-hero-overview">{activeHero.overview}</p>
 
@@ -537,33 +610,9 @@ export default function TvHomeView({
         </section>
       )}
 
-      {/* ── Afterlight Discovery Pills + Filter Bar ── */}
+      {/* ── Filter bar ── */}
       <div className="tv-filter-toggle-bar">
         <div className="tv-filter-toggle-left">
-          {CATEGORIES.map((c) => (
-            <button
-              key={c.id}
-              className={`tv-chip${prefs.category === c.id ? " tv-chip--active" : ""}`}
-              onClick={() => setFilter({ category: c.id })}
-            >
-              {c.label}
-            </button>
-          ))}
-          {heroSlides.length > 1 && (
-            <button
-              className="tv-chip"
-              onClick={() => {
-                const pool = [...trending, ...trendingTV].filter(Boolean);
-                if (pool.length) {
-                  const pick = pool[Math.floor(Math.random() * pool.length)];
-                  onSelect(pick);
-                }
-              }}
-              title="Pick a random title"
-            >
-              ✦ Surprise Me
-            </button>
-          )}
           <button
             className={`tv-chip${filtersOpen || isFiltered || selectedLangs.length > 0 ? " tv-chip--active" : ""}`}
             onClick={() => setFiltersOpen((v) => !v)}
@@ -725,8 +774,8 @@ export default function TvHomeView({
             </div>
           ) : discoverItems.length === 0 ? (
             <div className="tv-empty-filter">
-              No titles match those filters. Try adding another language, lowering
-              the minimum rating, or resetting filters.
+              No titles match those filters. Try adding another language,
+              lowering the minimum rating, or resetting filters.
             </div>
           ) : (
             <>
@@ -768,7 +817,9 @@ export default function TvHomeView({
                     disabled={discoverLoadingMore}
                     onClick={loadMoreDiscover}
                   >
-                    {discoverLoadingMore ? "Loading more..." : "Load More Results"}
+                    {discoverLoadingMore
+                      ? "Loading more..."
+                      : "Load More Results"}
                   </button>
                 </div>
               )}
@@ -777,58 +828,22 @@ export default function TvHomeView({
         </section>
       ) : (
         <div className="tv-shelves">
-          {prefs.showRows.continue &&
-            renderShelf("continue", "Continue Watching", inProgress, true)}
-          {prefs.showRows.favoriteShows !== false &&
-            favoriteShowsEnriched.length > 0 &&
-            renderShelf(
-              "favoriteShows",
-              "Favorite TV Shows",
-              favoriteShowsEnriched,
-            )}
-          {prefs.showRows.upcomingReleases !== false &&
-            renderShelf(
-              "upcomingReleases",
-              "Upcoming Episodes & Releases",
-              upcomingItems,
-            )}
-          {prefs.showRows.trendingMovies &&
-            renderShelf(
-              "trendingMovies",
-              langBadgeLabel
-                ? `Trending Movies · ${langBadgeLabel}`
-                : "Trending Movies",
-              effectiveMovies.slice(0, 14),
-            )}
-          {prefs.showRows.trendingTV &&
-            renderShelf(
-              "trendingTV",
-              langBadgeLabel
-                ? `Trending Series · ${langBadgeLabel}`
-                : "Trending Series",
-              effectiveTV.slice(0, 14),
-            )}
-          {prefs.showRows.anime &&
-            renderShelf("anime", "Anime Spotlight", animeItems)}
-          {prefs.showRows.latestMovies !== false &&
-            latestMovies.length > 0 &&
-            renderShelf(
-              "latestMovies",
-              langBadgeLabel
-                ? `Latest Movies · ${langBadgeLabel}`
-                : "Latest Movies",
-              latestMovies,
-            )}
-          {prefs.showRows.recommended &&
-            renderShelf("recommended", "Recommended for You", recommendedItems)}
-          {prefs.showRows.topRated &&
-            renderShelf(
-              "topRated",
-              langBadgeLabel
-                ? `Critically Acclaimed · ${langBadgeLabel}`
-                : "Critically Acclaimed",
-              effectiveTopRated,
-            )}
+          {continueFirst && row("continue")}
+          <ToolTiles
+            tonight={tonight}
+            onSurprise={() => {
+              if (pool.length)
+                onSelect(pool[Math.floor(Math.random() * pool.length)]);
+            }}
+            onSelect={onSelect}
+            onFilter={(patch) => {
+              setFilter(patch);
+              document.querySelector(".main")?.scrollTo?.(0, 0);
+            }}
+            onLibrary={() => onNavigate("history")}
+            onPersonalize={onOpenPrefs}
+          />
+          {layout.order.slice(continueFirst ? 1 : 0).map(row)}
         </div>
       )}
     </div>

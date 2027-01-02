@@ -11,8 +11,8 @@ android {
         applicationId 'com.popcorntime.mobile'
         minSdk 26
         targetSdk 34
-        versionCode 20800
-        versionName '2.8.0'
+        versionCode 20801
+        versionName '2.8.1'
     }
 
     // Android only installs an update signed with the same key as the installed
