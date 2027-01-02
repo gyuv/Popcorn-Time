@@ -2,6 +2,12 @@ import { useState, useEffect } from "react";
 import { useAppUpdate } from "../utils/useAppUpdate";
 import { openExternalUrl, isWebApp } from "../utils/platform";
 
+// Release notes may contain links. Inside the apps they are plain text, so
+// updating never leads out to a browser.
+function NoteLink({ children, ...props }) {
+  return isWebApp() ? <a {...props}>{children}</a> : <span>{children}</span>;
+}
+
 // ── Image component that proxies through Electron main process ────────────────
 // Fixes Codeberg (and other external) images being blocked by Electron's CSP.
 // Falls back to direct <img src> when not running in Electron.
@@ -104,7 +110,7 @@ function inlineFormat(text) {
       const mm = raw.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
       if (mm) {
         parts.push(
-          <a
+          <NoteLink
             key={k++}
             href={mm[2]}
             onClick={(e) => {
@@ -118,13 +124,13 @@ function inlineFormat(text) {
             }}
           >
             {mm[1]}
-          </a>,
+          </NoteLink>,
         );
       }
     } else if (raw.startsWith("@")) {
       const username = raw.slice(1);
       parts.push(
-        <a
+        <NoteLink
           key={k++}
           href={`https://github.com/${username}`}
           onClick={(e) => {
@@ -139,7 +145,7 @@ function inlineFormat(text) {
           }}
         >
           {raw}
-        </a>,
+        </NoteLink>,
       );
     } else if (raw.startsWith("http")) {
       // Shorten PR/issue URLs to "#41"
@@ -151,7 +157,7 @@ function inlineFormat(text) {
         else label = u.hostname.replace(/^www\./, "") + u.pathname;
       } catch {}
       parts.push(
-        <a
+        <NoteLink
           key={k++}
           href={raw}
           onClick={(e) => {
@@ -166,7 +172,7 @@ function inlineFormat(text) {
           }}
         >
           {label}
-        </a>,
+        </NoteLink>,
       );
     }
 
@@ -551,22 +557,9 @@ export default function UpdateModal({
                     </span>
                   </>
                 )}
-                <a
-                  href={url}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    openExternalUrl(url);
-                  }}
-                  style={{
-                    color: "var(--red)",
-                    fontWeight: 600,
-                    textDecoration: "none",
-                    cursor: "pointer",
-                  }}
-                  title={`View on ${sourceLabel || "GitHub"}`}
-                >
-                  v{latest} ↗
-                </a>
+                <span style={{ color: "var(--accent)", fontWeight: 600 }}>
+                  v{latest}
+                </span>
                 is ready to install
                 {format && (
                   <span
