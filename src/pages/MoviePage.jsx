@@ -727,13 +727,40 @@ export default function MoviePage({
     let mounted = true;
     setKpmServers([]);
     setKpmServerIdx(0);
+    const fallbackFromKpm = (msg) => {
+      if (!mounted) return;
+      triedEmbedSourcesRef.current.add("kpm");
+      const next = getNextCompatibleSource("kpm", {
+        isMovie: true,
+        tried: triedEmbedSourcesRef.current,
+      });
+      if (next) {
+        const nextLabel =
+          PLAYER_SOURCES.find((s) => s.id === next)?.label || next;
+        onToast?.(`${msg} — switching to ${nextLabel}`);
+        setWebviewLoading(true);
+        setPlayerSource(next);
+      } else {
+        setWebviewLoading(false);
+        onToast?.(msg);
+      }
+    };
     searchKpmByTitle(title)
       .then(async (matches) => {
-        if (!mounted || !matches.length) return;
+        if (!mounted) return;
+        if (!matches.length) {
+          fallbackFromKpm(`Not found on KPM`);
+          return;
+        }
         const servers = await fetchKpmServers(matches[0].kpmUrl);
-        if (mounted) setKpmServers(servers);
+        if (!mounted) return;
+        if (!servers.length) {
+          fallbackFromKpm(`No KPM stream available`);
+          return;
+        }
+        setKpmServers(servers);
       })
-      .catch(() => {});
+      .catch(() => fallbackFromKpm(`KPM unavailable`));
     return () => {
       mounted = false;
     };
