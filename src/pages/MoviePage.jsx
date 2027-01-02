@@ -28,9 +28,7 @@ import {
   CLEAN_USER_AGENT,
   sourceUsesCleanUa,
   getNextNonAsyncSource,
-  getNextCompatibleSource,
   AFTERLIGHT_SERVERS,
-  getNextAfterlightServer,
 } from "../utils/api";
 import { fetchFreudxServers } from "../utils/freudx";
 import {
@@ -54,6 +52,7 @@ import {
   WarningIcon,
   HeartIcon,
   HeartFillIcon,
+  ChevronRightIcon,
 } from "../components/Icons";
 import {
   readSavedResumeState,
@@ -62,7 +61,9 @@ import {
 import { usePlayerResume } from "../utils/usePlayerResume";
 import DownloadModal from "../components/DownloadModal";
 import TrailerModal from "../components/TrailerModal";
-import AudioPrefButton from "../components/AudioPrefButton";
+import AudioPrefButton, {
+  getPreferredAudioLang,
+} from "../components/AudioPrefButton";
 import BlockedStatsModal from "../components/BlockedStatsModal";
 import { useBlockedStats } from "../utils/useBlockedStats";
 import MediaCard from "../components/MediaCard";
@@ -90,6 +91,9 @@ import {
 import { useSourceId } from "../utils/useSourceId";
 import { setPlayerGamepadActive } from "../utils/gamepadPlayerState";
 import HiAnimeLoader from "../components/HiAnimeLoader";
+import { ServerBar, ServerFinderOverlay } from "../components/ServerFinder";
+import { useServerFinder } from "../utils/useServerFinder";
+import { serverLabel } from "../utils/serverFinder";
 import EmbedWebview from "../components/EmbedWebview";
 import { loadTvPrefs } from "../utils/tvPrefs";
 import {
@@ -180,13 +184,6 @@ export default function MoviePage({
   const [showAfterlightMenu, setShowAfterlightMenu] = useState(false);
   const [afterlightMenuPos, setAfterlightMenuPos] = useState(null);
   const afterlightRef = useRef(null);
-  const triedEmbedSourcesRef = useRef(new Set());
-  const triedAfterlightRef = useRef(new Set());
-
-  useEffect(() => {
-    triedEmbedSourcesRef.current = new Set();
-    triedAfterlightRef.current = new Set();
-  }, [item.id, playing]);
 
   // ID the selected source expects (TMDB id, or converted IMDb id)
   const srcId = useSourceId(playerSource, "movie", item.id, apiKey);
@@ -327,10 +324,38 @@ export default function MoviePage({
   const durationRef = useRef(0);
   // Timestamp until which we ignore reset detection (post-seekback cooldown)
   const seekBackCooldownRef = useRef(0);
+  // Point the player at one server; "afterlight:x" addresses a sub-server.
+  const selectServer = useCallback((key) => {
+    const [id, sub] = key.split(":");
+    setPlayerSource(id);
+    if (sub) setAfterlightServer(sub);
+    setM3u8Url(null);
+    setInterceptedSubs([]);
+    resolvedPlayerUrlRef.current = null;
+    setResolvedPlayerUrl(null);
+    resolvingUrlRef.current = false;
+    setResolvingUrl(false);
+    setResolveError(null);
+  }, []);
+  const finder = useServerFinder({
+    playing,
+    suspended: sourceIsAsync(playerSource) || !!item.isFreudx,
+    sessionKey: progressKey,
+    titleKey: `movie_${item.id}`,
+    isMovie: true,
+    isAnime,
+    language: (details || item).original_language,
+    wantsMultiAudio: getPreferredAudioLang() !== "english",
+    selectServer,
+    webviewRef,
+    streamUrl: m3u8Url,
+    sourceError: srcId.error,
+  });
+
   const pendingResumeRef = usePlayerResume({
     webviewRef,
     playing,
-    sourceKey: `${playerSource}_${item.id}`,
+    sourceKey: `${playerSource}_${finder.attempt}_${item.id}`,
     resumeTarget: resumeSessionTarget,
     progressViaFrames,
     lastKnownTimeRef,
@@ -582,7 +607,14 @@ export default function MoviePage({
   // Close source dropdown on scroll or click-outside
   useEffect(() => {
     if (!showSourceMenu) return;
-    const close = () => setShowSourceMenu(false);
+    const openedAt = Date.now();
+    const close = (e) => {
+      // Keep the list open while it is scrolled itself, and through the tail of
+      // a page scroll that was still settling when it was opened.
+      if (e?.target?.closest?.(".source-dropdown")) return;
+      if (e?.type === "scroll" && Date.now() - openedAt < 500) return;
+      setShowSourceMenu(false);
+    };
     window.addEventListener("scroll", close, { capture: true, passive: true });
     const handleClick = (e) => {
       if (
@@ -710,26 +742,12 @@ export default function MoviePage({
     );
     const switchH = window.electron?.onSwitchProvider?.((nextId) => {
       if (!nextId) return;
-      clearFailoverSource(`movie_${item.id}_${dubMode}`);
-      if (nextId.startsWith("afterlight:")) {
-        const subId = nextId.slice("afterlight:".length);
-        setWebviewLoading(true);
-        setPlayerSource("afterlight");
-        setAfterlightServer(subId);
-        storage.set(STORAGE_KEYS.PLAYER_SOURCE, "afterlight");
+      if (nextId === "__next__") {
+        finder.next();
         return;
       }
-      if (nextId === playerSource) return;
-      setWebviewLoading(true);
-      setPlayerSource(nextId);
-      storage.set(STORAGE_KEYS.PLAYER_SOURCE, nextId);
-      setM3u8Url(null);
-      setInterceptedSubs([]);
-      resolvedPlayerUrlRef.current = null;
-      setResolvedPlayerUrl(null);
-      resolvingUrlRef.current = false;
-      setResolvingUrl(false);
-      setResolveError(null);
+      clearFailoverSource(`movie_${item.id}_${dubMode}`);
+      finder.pick(nextId === "afterlight" ? `afterlight:${afterlightServer}` : nextId);
     });
     const wv = webviewRef.current;
     if (!wv) return () => { if (switchH) window.electron?.offSwitchProvider?.(switchH); };
@@ -743,7 +761,6 @@ export default function MoviePage({
       if (item.isFreudx) {
         if (freudxServerIdx + 1 < freudxServers.length) {
           const nextIdx = freudxServerIdx + 1;
-          onToast?.(`Switching to ${freudxServers[nextIdx].label}…`);
           setWebviewLoading(true);
           setFreudxServerIdx(nextIdx);
         } else {
@@ -751,35 +768,7 @@ export default function MoviePage({
         }
         return;
       }
-      if (playerSource === "afterlight") {
-        triedAfterlightRef.current.add(afterlightServer);
-        const nextSub = getNextAfterlightServer(
-          afterlightServer,
-          triedAfterlightRef.current,
-        );
-        if (nextSub) {
-          const subLabel =
-            AFTERLIGHT_SERVERS.find((s) => s.id === nextSub)?.label || nextSub;
-          onToast?.(`Afterlight: switching to ${subLabel}…`);
-          setWebviewLoading(true);
-          setAfterlightServer(nextSub);
-          return;
-        }
-      }
-      triedEmbedSourcesRef.current.add(playerSource);
-      const next = getNextCompatibleSource(playerSource, {
-        isMovie: true,
-        tried: triedEmbedSourcesRef.current,
-      });
-      if (next) {
-        const nextLabel =
-          PLAYER_SOURCES.find((s) => s.id === next)?.label || next;
-        onToast?.(`Server unavailable — switching to ${nextLabel}`);
-        setWebviewLoading(true);
-        setPlayerSource(next);
-      } else {
-        setWebviewLoading(false);
-      }
+      setWebviewLoading(false); // useServerFinder moves on from here
     };
     const onFinish = () => {
       settled = true;
@@ -800,7 +789,7 @@ export default function MoviePage({
       wv.removeEventListener("did-finish-load", onFinish);
       wv.removeEventListener("did-fail-load", onFail);
     };
-  }, [playing, playerSource, afterlightServer, item.id, item.isFreudx, freudxServers, freudxServerIdx]);
+  }, [playing, finder.next, finder.pick, playerSource, afterlightServer, item.id, item.isFreudx, freudxServers, freudxServerIdx]);
 
   // ── Auto-track progress + auto-watched every 5s ──────────────────────────
   useEffect(() => {
@@ -1273,7 +1262,14 @@ export default function MoviePage({
             ref={playerWrapRef}
           >
             {/* Universal source-loading overlay, shown instantly on every source/item switch */}
-            {webviewLoading && !resolveError && (
+            {finder.checking && !pipOpen && (
+              <ServerFinderOverlay
+                finder={finder}
+                art={imgUrl(d.backdrop_path, "w300")}
+                onStop={stopPlayback}
+              />
+            )}
+            {webviewLoading && !finder.checking && !resolveError && (
               <div
                 style={{
                   position: "absolute",
@@ -1338,7 +1334,7 @@ export default function MoviePage({
               </div>
             )}
             {/* ID conversion failed (sources that need an IMDb / Kinopoisk ID) */}
-            {srcId.error && (
+            {srcId.error && !finder.active && (
               <div
                 style={{
                   position: "absolute",
@@ -1422,7 +1418,7 @@ export default function MoviePage({
                 sourceUsesCleanUa(playerSource) ? CLEAN_USER_AGENT : undefined
               }
               src={
-                pipOpen
+                pipOpen || finder.phase === "analysing"
                   ? "about:blank"
                   : sourceIsAsync(playerSource)
                     ? resolvedPlayerUrl || "about:blank"
@@ -1441,14 +1437,29 @@ export default function MoviePage({
                 height: "100%",
                 border: "none",
                 visibility:
-                  webviewLoading ||
+                  (webviewLoading && !finder.checking) ||
                   (sourceIsAsync(playerSource) && !resolvedPlayerUrl)
                     ? "hidden"
                     : "visible",
+                // Android draws the player above the page. While a server is
+                // being checked it must stay visible to start playing, so it
+                // shrinks to a corner instead of covering the screen.
+                ...(finder.checking && isAndroidApp()
+                  ? { width: 16, height: 16, maxHeight: 16, right: "auto", bottom: "auto" }
+                  : null),
               }}
             />
             {/* Left-side overlay button group, flex row, no fixed px offsets */}
             <div className="player-overlay-group">
+              {finder.phase === "ready" && (
+                <button
+                  className="player-overlay-btn player-overlay-btn--next"
+                  onClick={finder.next}
+                  title="Try the next server"
+                >
+                  Next server <ChevronRightIcon size={14} />
+                </button>
+              )}
               <button
                 ref={sourceRef}
                 className="player-overlay-btn"
@@ -1632,15 +1643,14 @@ export default function MoviePage({
                       if (src.id === playerSource) return;
                       // Manual selection wins over auto-failover
                       clearFailoverSource(`movie_${item.id}_${dubMode}`);
-                      setPlayerSource(src.id);
                       storage.set(STORAGE_KEYS.PLAYER_SOURCE, src.id);
-                      setM3u8Url(null);
-                      setInterceptedSubs([]);
-                      resolvedPlayerUrlRef.current = null;
-                      setResolvedPlayerUrl(null);
-                      resolvingUrlRef.current = false;
-                      setResolvingUrl(false);
-                      setResolveError(null);
+                      if (src.async) selectServer(src.id);
+                      else
+                        finder.pick(
+                          src.id === "afterlight"
+                            ? `afterlight:${afterlightServer}`
+                            : src.id,
+                        );
                     }}
                   >
                     <span>{src.label}</span>
@@ -1675,8 +1685,7 @@ export default function MoviePage({
                     onClick={() => {
                       setShowAfterlightMenu(false);
                       if (sub.id === afterlightServer) return;
-                      setWebviewLoading(true);
-                      setAfterlightServer(sub.id);
+                      finder.pick(`afterlight:${sub.id}`);
                     }}
                   >
                     <span>{sub.label}</span>
@@ -1732,6 +1741,36 @@ export default function MoviePage({
               </button>
             )}
           </div>
+
+          <ServerBar
+            label={item.isFreudx
+                ? (freudxServers[freudxServerIdx]?.label ?? "Server")
+                : finder.current
+                  ? serverLabel(finder.current)
+                  : "Server"}
+            hint={finder.phase === "ready"
+                ? finder.confirmed
+                  ? "Playing. We'll remember this server."
+                  : "Not playing? Tap Next server."
+                : finder.active
+                  ? "Looking for a working server"
+                  : "Not playing? Choose another server."}
+            disabled={item.isFreudx
+                ? freudxServers.length < 2
+                : finder.phase === "analysing"}
+            onNext={item.isFreudx
+                ? () =>
+                    setFreudxServerIdx((i) => (i + 1) % freudxServers.length)
+                : finder.active
+                  ? finder.next
+                  : () =>
+                      finder.pick(getNextNonAsyncSource(playerSource))}
+            onShowAll={(rect) => {
+              setMenuPos({ top: rect.bottom + 6, left: rect.left });
+              setShowAfterlightMenu(false);
+              setShowSourceMenu(true);
+            }}
+          />
 
           {displayPct > 0 && (
             <div className="progress-bar-row">

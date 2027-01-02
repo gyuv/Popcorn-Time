@@ -1,3 +1,5 @@
+import { isElectronDesktop } from "./platform";
+
 // ── Accent colour presets & helpers ──────────────────────────────────────────
 // Kept in a separate file so both App.jsx and SettingsPage.jsx can import
 // without creating a circular dependency.
@@ -231,4 +233,15 @@ export function applyThumbnailScale(pct) {
   const clamped = clampThumbnailScale(pct);
   document.documentElement.style.setProperty("--thumb-scale", String(clamped / 100));
   return clamped;
+}
+
+const FONT_SCALES = { sm: 0.87, normal: 1, lg: 1.15 };
+
+/** The desktop app zooms its window; elsewhere every text size is multiplied. */
+export function applyFontSize(size) {
+  const scale = FONT_SCALES[size] ?? 1;
+  if (isElectronDesktop() && window.electron.setZoomFactor)
+    window.electron.setZoomFactor(scale);
+  else
+    document.documentElement.style.setProperty("--text-scale", String(scale));
 }

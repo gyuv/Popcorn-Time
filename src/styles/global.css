@@ -151,7 +151,7 @@ body,
 }
 
 body.compact-mode .cards-grid {
-    grid-template-columns: repeat(auto-fill, minmax(108px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(calc(108px * var(--thumb-scale, 1)), 1fr));
     gap: 10px;
 }
 body.compact-mode .card-info {
@@ -164,7 +164,7 @@ body.compact-mode .card-year {
     font-size: 10px;
 }
 body.compact-mode .scroll-row .card {
-    width: 108px;
+    width: calc(108px * var(--thumb-scale, 1));
 }
 
 body.no-anim *,

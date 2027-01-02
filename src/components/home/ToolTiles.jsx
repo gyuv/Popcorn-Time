@@ -18,7 +18,12 @@ export default function ToolTiles({
   onPersonalize,
 }) {
   const tiles = [
-    { label: "Surprise me", sub: "Roll the dice", Icon: DiceIcon, onClick: onSurprise },
+    {
+      label: "Surprise me",
+      sub: "Roll the dice",
+      Icon: DiceIcon,
+      onClick: onSurprise,
+    },
     tonight && {
       label: "Tonight's pick",
       sub: tonight.title || tonight.name,
@@ -37,8 +42,18 @@ export default function ToolTiles({
       Icon: CalendarIcon,
       onClick: () => onFilter({ sortBy: "primary_release_date.desc" }),
     },
-    { label: "Library", sub: "History and saves", Icon: BookmarkIcon, onClick: onLibrary },
-    { label: "Make it yours", sub: "Themes and rows", Icon: SlidersIcon, onClick: onPersonalize },
+    {
+      label: "Library",
+      sub: "History and saves",
+      Icon: BookmarkIcon,
+      onClick: onLibrary,
+    },
+    {
+      label: "Make it yours",
+      sub: "Themes and rows",
+      Icon: SlidersIcon,
+      onClick: onPersonalize,
+    },
   ].filter(Boolean);
 
   return (

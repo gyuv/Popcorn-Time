@@ -621,6 +621,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         addSectionTitle("STREAMING PROVIDERS (Switch Server)")
+        addTrackBtn("Next server (find automatically)", false) {
+            hideTrackMenu()
+            emitToMain("switch-provider", JSONObject.quote("__next__"))
+            showOsd("Finding the next server…")
+        }
         val isAfterlightActive = currentPlayerProviderId == "afterlight" || currentPlayerProviderId.startsWith("afterlight:")
         for ((provId, provLabel) in streamingProviders) {
             val active = if (provId == "afterlight") isAfterlightActive else provId == currentPlayerProviderId

@@ -20,6 +20,7 @@ import {
   THEME_PRESETS,
   applyTheme,
   applyThumbnailScale,
+  applyFontSize,
   clampThumbnailScale,
   THUMBNAIL_SCALE_MIN,
   THUMBNAIL_SCALE_MAX,
@@ -28,7 +29,7 @@ import {
 import { SUBTITLE_LANGUAGES } from "../utils/subtitles";
 import { DEFAULT_INVIDIOUS_BASE } from "../components/TrailerModal";
 import { RATING_COUNTRIES } from "../utils/ageRating";
-import { WarningIcon } from "../components/Icons";
+import { ChevronDownIcon, WarningIcon } from "../components/Icons";
 import {
   checkForUpdatesWithFallback,
   UPDATE_SOURCES,
@@ -37,10 +38,12 @@ import {
 } from "../utils/updates";
 import {
   HOME_ROWS,
+  ROW_STYLES,
   loadHomeLayout,
   loadHomeViewMode,
   saveHomeViewMode,
 } from "../utils/homeLayout";
+import { announceSaved, SETTINGS_SAVED_EVENT, useAutoSave } from "../utils/useAutoSave";
 import { collectBackupData, restoreBackupData } from "../utils/backup";
 import { formatBytes } from "../utils/storage";
 import {
@@ -563,7 +566,6 @@ function VersionSection() {
     const stored = storage.get(STORAGE_KEYS.AUTO_CHECK_UPDATES);
     return stored === null || stored === undefined ? true : !!stored;
   });
-  const [autoSaved, setAutoSaved] = useState(false);
   const [currentVersion, setCurrentVersion] = useState(() =>
     typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "0.0.0",
   );
@@ -604,8 +606,7 @@ function VersionSection() {
   const toggleAuto = (val) => {
     setAutoCheck(val);
     storage.set(STORAGE_KEYS.AUTO_CHECK_UPDATES, val ? 1 : 0);
-    setAutoSaved(true);
-    setTimeout(() => setAutoSaved(false), 1800);
+    announceSaved();
   };
 
   return (
@@ -761,9 +762,6 @@ function VersionSection() {
             by default.
           </div>
         </div>
-        {autoSaved && (
-          <span style={{ fontSize: 12, color: "#48c774" }}>✓ Saved</span>
-        )}
       </div>
     </div>
   );
@@ -780,7 +778,6 @@ function HomeLayoutSection() {
     return v;
   });
   const [viewMode, setViewMode] = useState(() => loadHomeViewMode());
-  const [saved, setSaved] = useState(false);
   const dragItem = useRef(null);
   const dragOver = useRef(null);
 
@@ -791,6 +788,7 @@ function HomeLayoutSection() {
     dragOver.current = idx;
   };
   const handleDragEnd = () => {
+    if (dragItem.current === null || dragOver.current === null) return;
     const newOrder = [...order];
     const dragged = newOrder.splice(dragItem.current, 1)[0];
     newOrder.splice(dragOver.current, 0, dragged);
@@ -803,13 +801,19 @@ function HomeLayoutSection() {
     setVisible((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
-  const handleSave = () => {
+  useAutoSave(() => {
     storage.set(STORAGE_KEYS.HOME_ROW_ORDER, order);
     storage.set(STORAGE_KEYS.HOME_ROW_VISIBLE, visible);
     saveHomeViewMode(viewMode);
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
-  };
+  }, [order, visible, viewMode]);
+
+  // Dragging needs a mouse; the arrows work with touch, keyboard and remotes.
+  const moveRow = (idx, dir) =>
+    setOrder((prev) => {
+      const next = [...prev];
+      [next[idx], next[idx + dir]] = [next[idx + dir], next[idx]];
+      return next;
+    });
 
   const rowLabels = Object.fromEntries(HOME_ROWS.map((r) => [r.id, r.label]));
 
@@ -824,7 +828,7 @@ function HomeLayoutSection() {
           lineHeight: 1.6,
         }}
       >
-        Choose which rows appear on the Home page and drag to reorder them. The
+        Choose which rows appear on the Home page and put them in order. The
         hero banner is always shown at the top.
       </div>
 
@@ -842,49 +846,22 @@ function HomeLayoutSection() {
         >
           Row display style
         </div>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
-          {[
-            {
-              value: "shelf",
-              label: "Shelves",
-              desc: "Side-scrolling rows of posters",
-            },
-            {
-              value: "carousel",
-              label: "Carousel",
-              desc: "Scrollable spotlight with featured poster",
-            },
-            {
-              value: "list",
-              label: "⊞ Grid",
-              desc: "Compact grid of all items",
-            },
-          ].map(({ value, label, desc }) => (
+        <div className="row-styles" role="radiogroup" aria-label="Row display style">
+          {ROW_STYLES.map(({ id, label, desc }) => (
             <button
-              key={value}
-              onClick={() => setViewMode(value)}
-              style={{
-                flex: 1,
-                maxWidth: 220,
-                padding: "10px 14px",
-                borderRadius: 8,
-                border: `2px solid ${viewMode === value ? "var(--red)" : "var(--border)"}`,
-                background:
-                  viewMode === value
-                    ? "color-mix(in srgb, var(--red) 12%, var(--surface))"
-                    : "var(--surface)",
-                color: viewMode === value ? "var(--text)" : "var(--text2)",
-                cursor: "pointer",
-                textAlign: "left",
-                transition: "border-color 0.15s, background 0.15s",
-              }}
+              key={id}
+              role="radio"
+              aria-checked={viewMode === id}
+              className={`row-style${viewMode === id ? " row-style--on" : ""}`}
+              onClick={() => setViewMode(id)}
             >
-              <div style={{ fontWeight: 600, fontSize: 14 }}>{label}</div>
-              <div
-                style={{ fontSize: 12, color: "var(--text3)", marginTop: 2 }}
-              >
-                {desc}
-              </div>
+              <span className={`row-sketch row-sketch--${id}`} aria-hidden="true">
+                {Array.from({ length: id === "list" ? 8 : 5 }, (_, i) => (
+                  <i key={i} />
+                ))}
+              </span>
+              <b>{label}</b>
+              <small>{desc}</small>
             </button>
           ))}
         </div>
@@ -944,6 +921,18 @@ function HomeLayoutSection() {
               {rowLabels[id] || id}
             </span>
 
+            {[-1, 1].map((dir) => (
+              <button
+                key={dir}
+                className="app-icon-btn row-move"
+                disabled={dir < 0 ? idx === 0 : idx === order.length - 1}
+                onClick={() => moveRow(idx, dir)}
+                aria-label={`Move ${rowLabels[id] || id} ${dir < 0 ? "up" : "down"}`}
+              >
+                <ChevronDownIcon size={18} />
+              </button>
+            ))}
+
             {/* Toggle */}
             <Toggle
               value={visible[id]}
@@ -952,22 +941,6 @@ function HomeLayoutSection() {
             />
           </div>
         ))}
-      </div>
-
-      <div
-        style={{
-          marginTop: 16,
-          display: "flex",
-          alignItems: "center",
-          gap: 12,
-        }}
-      >
-        <button className="btn btn-primary" onClick={handleSave}>
-          Save Layout
-        </button>
-        {saved && (
-          <span style={{ fontSize: 13, color: "#48c774" }}>✓ Saved</span>
-        )}
       </div>
     </div>
   );
@@ -986,7 +959,6 @@ function ScheduledBackupSection() {
   const [backupPath, setBackupPath] = useState("");
   const [keepCount, setKeepCount] = useState(5);
   const [frequency, setFrequency] = useState("startup");
-  const [saved, setSaved] = useState(false);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -1011,7 +983,7 @@ function ScheduledBackupSection() {
     if (folder) setBackupPath(folder);
   };
 
-  const handleSave = async () => {
+  const saveSchedule = async () => {
     if (!isElectron) return;
     const settings = {
       enabled,
@@ -1024,9 +996,12 @@ function ScheduledBackupSection() {
     const existing = await window.electron.getScheduledBackupSettings();
     if (existing?.lastRun) settings.lastRun = existing.lastRun;
     await window.electron.setScheduledBackupSettings(settings);
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
   };
+
+  useAutoSave(saveSchedule, [enabled, backupPath, keepCount, frequency], {
+    delay: 500,
+    ready: !loading,
+  });
 
   if (!isElectron || loading) return null;
 
@@ -1141,15 +1116,6 @@ function ScheduledBackupSection() {
                 onChange={(e) => setKeepCount(e.target.value)}
               />
             </div>
-          </div>
-
-          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-            <button className="btn btn-primary" onClick={handleSave}>
-              Save
-            </button>
-            {saved && (
-              <span style={{ fontSize: 13, color: "#48c774" }}>✓ Saved</span>
-            )}
           </div>
         </>
       )}
@@ -1307,37 +1273,13 @@ function AppearanceSection() {
     () => storage.get(STORAGE_KEYS.ACCENT_IN_PLAYER) !== false,
   );
   const [theme, setTheme] = useState(
-    () => storage.get(STORAGE_KEYS.THEME) || "dark",
+    () => storage.get(STORAGE_KEYS.THEME) || "afterlight",
   );
   const [customVars, setCustomVars] = useState(
     () =>
       storage.get(STORAGE_KEYS.CUSTOM_THEME_VARS) || { ...DEFAULT_CUSTOM_VARS },
   );
   const [showCustomEditor, setShowCustomEditor] = useState(false);
-  const [saved, setSaved] = useState(false);
-
-  // Remember the committed (saved) values to revert on unmount if unsaved
-  const committedRef = useRef({
-    accent: storage.get(STORAGE_KEYS.ACCENT_COLOR) || "afterlight",
-    theme: storage.get(STORAGE_KEYS.THEME) || "dark",
-    customVars: storage.get(STORAGE_KEYS.CUSTOM_THEME_VARS) || {
-      ...DEFAULT_CUSTOM_VARS,
-    },
-    thumbScale: clampThumbnailScale(storage.get(STORAGE_KEYS.THUMBNAIL_SCALE) ?? 100),
-  });
-  const savedRef = useRef(false);
-
-  // Revert live preview when leaving without saving
-  useEffect(() => {
-    return () => {
-      if (!savedRef.current) {
-        const { accent, theme, customVars, thumbScale: prevThumb } = committedRef.current;
-        applyAccentColor(accent);
-        applyTheme(theme, theme === "custom" ? customVars : null);
-        applyThumbnailScale(prevThumb);
-      }
-    };
-  }, []);
 
   const handleThemeSelect = (id) => {
     setTheme(id);
@@ -1355,36 +1297,37 @@ function AppearanceSection() {
     applyTheme("custom", next);
   };
 
-  const handleSave = () => {
+  useAutoSave(() => {
     storage.set(STORAGE_KEYS.ACCENT_COLOR, accent);
     storage.set(STORAGE_KEYS.ACCENT_IN_PLAYER, accentInPlayer);
     storage.set(STORAGE_KEYS.FONT_SIZE, fontSize);
     storage.set(STORAGE_KEYS.COMPACT_MODE, compact ? 1 : 0);
-    const clampedThumb = applyThumbnailScale(thumbScale);
-    storage.set(STORAGE_KEYS.THUMBNAIL_SCALE, clampedThumb);
+    storage.set(STORAGE_KEYS.THUMBNAIL_SCALE, thumbScale);
     storage.set(STORAGE_KEYS.REDUCE_ANIMATIONS, noAnim ? 1 : 0);
     storage.set(STORAGE_KEYS.GAMEPAD_ENABLED, gamepadEnabled);
-    window.dispatchEvent(new CustomEvent("streambert:gamepad-settings-changed"));
     storage.set(STORAGE_KEYS.THEME, theme);
-    if (theme === "custom") {
+    if (theme === "custom")
       storage.set(STORAGE_KEYS.CUSTOM_THEME_VARS, customVars);
-    }
-    // Apply immediately
+
     applyAccentColor(accent);
     applyTheme(theme, theme === "custom" ? customVars : null);
-    const zoomMap = { sm: 0.85, normal: 1, lg: 1.15 };
-    if (window.electron?.setZoomFactor)
-      window.electron.setZoomFactor(zoomMap[fontSize] ?? 1);
+    applyThumbnailScale(thumbScale);
+    applyFontSize(fontSize);
     document.body.classList.toggle("compact-mode", compact);
     document.body.classList.toggle("no-anim", noAnim);
-    // Mark as saved so the cleanup effect doesn't revert
-    savedRef.current = true;
-    committedRef.current = { accent, theme, customVars, thumbScale: clampedThumb };
-    // Notify App.jsx so playerSettings prop (accent + lang) is refreshed
+    window.dispatchEvent(new CustomEvent("streambert:gamepad-settings-changed"));
     window.dispatchEvent(new CustomEvent("streambert:player-settings-changed"));
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
-  };
+  }, [
+    accent,
+    accentInPlayer,
+    fontSize,
+    compact,
+    thumbScale,
+    noAnim,
+    gamepadEnabled,
+    theme,
+    customVars,
+  ]);
 
   const CUSTOM_VAR_LABELS = {
     "--bg": "Background",
@@ -1676,46 +1619,38 @@ function AppearanceSection() {
             marginBottom: 10,
           }}
         >
-          Thumbnail Size (Homepage &amp; All Pages) — {thumbScale}%
+          Poster size: {thumbScale}%
         </div>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-          {[75, 85, 100, 125, 150].map((pct) => (
-            <button
-              key={pct}
-              onClick={() => {
-                const next = applyThumbnailScale(pct);
-                setThumbScale(next);
+        <div style={{ display: "flex", gap: 14, alignItems: "center", maxWidth: 520 }}>
+          <input
+            type="range"
+            className="size-slider"
+            aria-label="Poster size"
+            min={THUMBNAIL_SCALE_MIN}
+            max={THUMBNAIL_SCALE_MAX}
+            step={5}
+            value={thumbScale}
+            onChange={(e) => setThumbScale(clampThumbnailScale(e.target.value))}
+          />
+          <button
+            className="btn btn-ghost"
+            style={{ padding: "7px 14px", fontSize: 13 }}
+            disabled={thumbScale === 100}
+            onClick={() => setThumbScale(100)}
+          >
+            Reset
+          </button>
+        </div>
+        {/* Same width rule as the Home shelves, so this is the real size. */}
+        <div className="size-preview" aria-hidden="true">
+          {[14, 205, 265, 160, 335, 40].map((hue) => (
+            <i
+              key={hue}
+              style={{
+                background: `linear-gradient(160deg, hsl(${hue}, 52%, 48%), hsl(${hue}, 45%, 18%))`,
               }}
-              className={
-                thumbScale === pct ? "btn btn-primary" : "btn btn-ghost"
-              }
-              style={{ padding: "7px 14px", fontSize: 13 }}
-            >
-              {pct === 100 ? "100% (Default)" : `${pct}%`}
-            </button>
+            />
           ))}
-          <button
-            className="btn btn-ghost"
-            style={{ padding: "7px 14px", fontSize: 13 }}
-            disabled={thumbScale <= THUMBNAIL_SCALE_MIN}
-            onClick={() => {
-              const next = applyThumbnailScale(thumbScale - 10);
-              setThumbScale(next);
-            }}
-          >
-            −10%
-          </button>
-          <button
-            className="btn btn-ghost"
-            style={{ padding: "7px 14px", fontSize: 13 }}
-            disabled={thumbScale >= THUMBNAIL_SCALE_MAX}
-            onClick={() => {
-              const next = applyThumbnailScale(thumbScale + 10);
-              setThumbScale(next);
-            }}
-          >
-            +10%
-          </button>
         </div>
       </div>
 
@@ -1770,15 +1705,6 @@ function AppearanceSection() {
           </div>
         </div>
       </div>
-
-      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-        <button className="btn btn-primary" onClick={handleSave}>
-          Save
-        </button>
-        {saved && (
-          <span style={{ fontSize: 13, color: "#48c774" }}>✓ Saved</span>
-        )}
-      </div>
     </div>
   );
 }
@@ -1792,17 +1718,14 @@ function LibraryPrivacySection() {
     const v = storage.get(STORAGE_KEYS.HISTORY_ENABLED);
     return v === 0 || v === false ? false : true;
   });
-  const [saved, setSaved] = useState(false);
 
-  const handleSave = () => {
+  useAutoSave(() => {
     storage.set(STORAGE_KEYS.LIBRARY_SORT, sort);
     storage.set(STORAGE_KEYS.HISTORY_ENABLED, historyEnabled ? 1 : 0);
     window.dispatchEvent(
       new CustomEvent("streambert:library-sort-changed", { detail: sort }),
     );
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
-  };
+  }, [sort, historyEnabled]);
 
   const SORT_OPTIONS = [
     { value: "manual", label: "Custom order" },
@@ -1878,15 +1801,6 @@ function LibraryPrivacySection() {
           </div>
         )}
       </div>
-
-      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-        <button className="btn btn-primary" onClick={handleSave}>
-          Save
-        </button>
-        {saved && (
-          <span style={{ fontSize: 13, color: "#48c774" }}>✓ Saved</span>
-        )}
-      </div>
     </div>
   );
 }
@@ -1895,13 +1809,11 @@ function StartPageSection() {
   const [startPage, setStartPage] = useState(
     () => storage.get(STORAGE_KEYS.START_PAGE) || "home",
   );
-  const [saved, setSaved] = useState(false);
 
-  const handleSave = () => {
-    storage.set(STORAGE_KEYS.START_PAGE, startPage);
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
-  };
+  useAutoSave(
+    () => storage.set(STORAGE_KEYS.START_PAGE, startPage),
+    [startPage],
+  );
 
   return (
     <div style={{ marginBottom: 40 }}>
@@ -1928,17 +1840,14 @@ function StartPageSection() {
           value={startPage}
           onChange={(v) => setStartPage(v)}
           options={[
-            { value: "home", label: "🏠  Home" },
-            { value: "history", label: "🕐  Library / History" },
-            { value: "downloads", label: "⬇  Downloads" },
+            { value: "home", label: "Home" },
+            { value: "history", label: "Library" },
+            // Downloads only exist in the desktop app.
+            ...(isElectronDesktop()
+              ? [{ value: "downloads", label: "Downloads" }]
+              : []),
           ]}
         />
-        <button className="btn btn-primary" onClick={handleSave}>
-          Save
-        </button>
-        {saved && (
-          <span style={{ fontSize: 13, color: "#48c774" }}>✓ Saved</span>
-        )}
       </div>
     </div>
   );
@@ -1970,7 +1879,6 @@ function TmdbLanguageSection() {
   const [lang, setLang] = useState(
     () => storage.get(STORAGE_KEYS.TMDB_LANG) || "en-US",
   );
-  const [saved, setSaved] = useState(false);
   const [tvPrefs, setTvPrefs] = useState(loadTvPrefs);
 
   const togglePrefLang = (code) => {
@@ -1981,23 +1889,23 @@ function TmdbLanguageSection() {
     const next = { ...tvPrefs, preferredLanguages: nextLangs };
     setTvPrefs(next);
     saveTvPrefs(next);
+    announceSaved();
   };
 
   const clearPrefLangs = () => {
     const next = { ...tvPrefs, preferredLanguages: [] };
     setTvPrefs(next);
     saveTvPrefs(next);
+    announceSaved();
   };
 
-  const handleSave = () => {
+  useAutoSave(() => {
     storage.set(STORAGE_KEYS.TMDB_LANG, lang);
     // Clear in-memory cache
     clearTmdbCache();
     // Notify App.jsx to re-fetch trending data immediately.
     window.dispatchEvent(new CustomEvent("streambert:tmdb-lang-changed"));
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
-  };
+  }, [lang]);
 
   const selectedLangs = tvPrefs.preferredLanguages || [];
 
@@ -2030,14 +1938,6 @@ function TmdbLanguageSection() {
           onChange={(v) => setLang(v)}
           options={TMDB_LANGUAGES}
         />
-        <button className="btn btn-primary" onClick={handleSave}>
-          Save
-        </button>
-        {saved && (
-          <span style={{ fontSize: 13, color: "#48c774" }}>
-            ✓ Saved, cache cleared
-          </span>
-        )}
       </div>
 
       <div className="settings-section-title">
@@ -2095,16 +1995,24 @@ function SubtitleSettingsSection() {
   const [showWyzieKey, setShowWyzieKey] = useState(false);
   const [wyzieCopied, setWyzieCopied] = useState(false);
   const [wyzieClearConfirm, setWyzieClearConfirm] = useState(false);
-  const [saved, setSaved] = useState(false);
+
+  const [keysLoaded, setKeysLoaded] = useState(false);
 
   // Load keys from secure storage
   useEffect(() => {
-    secureStorage.get(STORAGE_KEYS.SUBDL_API_KEY).then((val) => {
-      if (val) setSubdlApiKey(val);
+    let mounted = true;
+    Promise.all([
+      secureStorage.get(STORAGE_KEYS.SUBDL_API_KEY),
+      secureStorage.get(STORAGE_KEYS.WYZIE_API_KEY),
+    ]).then(([subdl, wyzie]) => {
+      if (!mounted) return;
+      if (subdl) setSubdlApiKey(subdl);
+      if (wyzie) setWyzieApiKey(wyzie);
+      setKeysLoaded(true);
     });
-    secureStorage.get(STORAGE_KEYS.WYZIE_API_KEY).then((val) => {
-      if (val) setWyzieApiKey(val);
-    });
+    return () => {
+      mounted = false;
+    };
   }, []);
 
   const hasSubdlKey = subdlApiKey.trim().length > 0;
@@ -2117,16 +2025,20 @@ function SubtitleSettingsSection() {
     });
   };
 
-  const handleSave = () => {
+  useAutoSave(() => {
     storage.set(STORAGE_KEYS.SUBTITLE_ENABLED, enabled ? 1 : 0);
     storage.set(STORAGE_KEYS.SUBTITLE_LANG, lang);
-    secureStorage.set(STORAGE_KEYS.SUBDL_API_KEY, subdlApiKey.trim());
-    secureStorage.set(STORAGE_KEYS.WYZIE_API_KEY, wyzieApiKey.trim());
     // refresh playerSettings prop (subtitle lang)
     window.dispatchEvent(new CustomEvent("streambert:player-settings-changed"));
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
-  };
+  }, [enabled, lang]);
+  useAutoSave(
+    () => {
+      secureStorage.set(STORAGE_KEYS.SUBDL_API_KEY, subdlApiKey.trim());
+      secureStorage.set(STORAGE_KEYS.WYZIE_API_KEY, wyzieApiKey.trim());
+    },
+    [subdlApiKey, wyzieApiKey],
+    { delay: 600, ready: keysLoaded },
+  );
 
   return (
     <div style={{ marginBottom: 40 }}>
@@ -2401,17 +2313,6 @@ function SubtitleSettingsSection() {
           </div>
         </>
       )}
-
-      <div
-        style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 8 }}
-      >
-        <button className="btn btn-primary" onClick={handleSave}>
-          Save
-        </button>
-        {saved && (
-          <span style={{ fontSize: 13, color: "#4caf50" }}>✓ Saved</span>
-        )}
-      </div>
     </div>
   );
 }
@@ -2425,14 +2326,11 @@ function NotificationsSection() {
     const stored = storage.get(STORAGE_KEYS.NOTIFY_NEW_EPISODE);
     return stored === null || stored === undefined ? true : !!stored;
   });
-  const [saved, setSaved] = useState(false);
 
-  const saveSettings = () => {
+  useAutoSave(() => {
     storage.set(STORAGE_KEYS.NOTIFY_DOWNLOAD_COMPLETE, notifyDownload);
     storage.set(STORAGE_KEYS.NOTIFY_NEW_EPISODE, notifyEpisode);
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
-  };
+  }, [notifyDownload, notifyEpisode]);
 
   const ToggleRow = ({ label, description, value, onChange }) => (
     <div
@@ -2499,15 +2397,6 @@ function NotificationsSection() {
           onChange={setNotifyEpisode}
         />
       </div>
-
-      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-        <button className="btn btn-primary" onClick={saveSettings}>
-          Save
-        </button>
-        {saved && (
-          <span style={{ fontSize: 13, color: "#48c774" }}>✓ Saved</span>
-        )}
-      </div>
     </div>
   );
 }
@@ -2526,9 +2415,8 @@ function DiscordRpcSection() {
   const [showButton, setShowButton] = useState(
     () => storage.get(STORAGE_KEYS.DISCORD_RPC_SHOW_BUTTON) !== false,
   );
-  const [saved, setSaved] = useState(false);
 
-  const saveSettings = () => {
+  useAutoSave(() => {
     storage.set(STORAGE_KEYS.DISCORD_RPC_ENABLED, enabled);
     storage.set(STORAGE_KEYS.DISCORD_RPC_SHOW_COVER, showCover);
     storage.set(STORAGE_KEYS.DISCORD_RPC_SHOW_TIMESTAMP, showTimestamp);
@@ -2536,9 +2424,7 @@ function DiscordRpcSection() {
     window.dispatchEvent(
       new CustomEvent("streambert:discord-rpc-settings-changed"),
     );
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
-  };
+  }, [enabled, showCover, showTimestamp, showButton]);
 
   const ToggleRow = ({ label, description, value, onChange, disabled }) => (
     <div
@@ -2624,15 +2510,6 @@ function DiscordRpcSection() {
           disabled={!enabled}
         />
       </div>
-
-      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-        <button className="btn btn-primary" onClick={saveSettings}>
-          Save
-        </button>
-        {saved && (
-          <span style={{ fontSize: 13, color: "#48c774" }}>✓ Saved</span>
-        )}
-      </div>
     </div>
   );
 }
@@ -2663,7 +2540,7 @@ function SectionGroupHeader({ title, subtitle }) {
           {title}
         </div>
         <div
-          style={{ flex: 1, height: 1, background: "rgba(229,9,20,0.18)" }}
+          style={{ flex: 1, height: 1, background: "var(--border)" }}
         />
       </div>
       {subtitle && (
@@ -2671,6 +2548,29 @@ function SectionGroupHeader({ title, subtitle }) {
           {subtitle}
         </div>
       )}
+    </div>
+  );
+}
+
+/** One confirmation for the whole page, shown after any change is stored. */
+function SavedPill() {
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    let t;
+    const onSaved = () => {
+      setShown(true);
+      clearTimeout(t);
+      t = setTimeout(() => setShown(false), 1600);
+    };
+    window.addEventListener(SETTINGS_SAVED_EVENT, onSaved);
+    return () => {
+      clearTimeout(t);
+      window.removeEventListener(SETTINGS_SAVED_EVENT, onSaved);
+    };
+  }, []);
+  return (
+    <div className={`saved-pill${shown ? " saved-pill--on" : ""}`} role="status">
+      {shown ? "Saved" : ""}
     </div>
   );
 }
@@ -3510,7 +3410,6 @@ export default function SettingsPage({
   const [autoplayNextLayout, setAutoplayNextLayout] = useState(
     () => storage.get(STORAGE_KEYS.AUTOPLAY_NEXT_LAYOUT) || "right",
   );
-  const [saved, setSaved] = useState(false);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [resetHovered, setResetHovered] = useState(false);
   const [showProgressConfirm, setShowProgressConfirm] = useState(false);
@@ -3566,18 +3465,15 @@ export default function SettingsPage({
     const v = storage.get(STORAGE_KEYS.AGE_LIMIT);
     return v === null || v === undefined ? "" : String(v);
   });
-  const [ageSaved, setAgeSaved] = useState(false);
 
-  const saveAgeSettings = () => {
+  useAutoSave(() => {
     storage.set(STORAGE_KEYS.RATING_COUNTRY, ratingCountry);
     if (ageLimit === "" || ageLimit === null) {
       storage.remove(STORAGE_KEYS.AGE_LIMIT);
     } else {
       storage.set(STORAGE_KEYS.AGE_LIMIT, Number(ageLimit));
     }
-    setAgeSaved(true);
-    setTimeout(() => setAgeSaved(false), 2000);
-  };
+  }, [ratingCountry, ageLimit]);
 
   // Invidious
   const [invidiousBase, setInvidiousBase] = useState(
@@ -3585,7 +3481,6 @@ export default function SettingsPage({
   );
   const [invidiousStatus, setInvidiousStatus] = useState(null); // null | { ok: bool, msg: string }
   const [invidiousChecking, setInvidiousChecking] = useState(false);
-  const [invidiousSaved, setInvidiousSaved] = useState(false);
 
   const checkInvidious = async (baseUrl) => {
     const clean = (baseUrl || "").trim().replace(/\/$/, "");
@@ -3619,13 +3514,16 @@ export default function SettingsPage({
     }
   };
 
-  const saveInvidiousBase = () => {
-    const clean = (invidiousBase || "").trim().replace(/\/$/, "");
-    storage.set(STORAGE_KEYS.INVIDIOUS_BASE, clean || DEFAULT_INVIDIOUS_BASE);
-    setInvidiousBase(clean || DEFAULT_INVIDIOUS_BASE);
-    setInvidiousSaved(true);
-    setTimeout(() => setInvidiousSaved(false), 2000);
-  };
+  useAutoSave(
+    () => {
+      const clean = (invidiousBase || "").trim().replace(/\/$/, "");
+      // Half-typed addresses stay in the field but are not stored.
+      if (clean && !/^https?:\/\/[^\s/]+\.[^\s]+$/i.test(clean)) return;
+      storage.set(STORAGE_KEYS.INVIDIOUS_BASE, clean || DEFAULT_INVIDIOUS_BASE);
+    },
+    [invidiousBase],
+    { delay: 700 },
+  );
 
   // Storage sizes - null = loading, -1 = unavailable, ≥0 = real value
   const [sizes, setSizes] = useState({ cache: null, downloads: null });
@@ -3656,27 +3554,25 @@ export default function SettingsPage({
     const folder = await window.electron.pickFolder();
     if (folder) {
       setDownloadPath(folder);
-      storage.set(STORAGE_KEYS.DOWNLOAD_PATH, folder);
-      flash();
     }
   };
 
-  const handleSavePath = () => {
-    storage.set(STORAGE_KEYS.DOWNLOAD_PATH, downloadPath);
-    flash();
-  };
+  useAutoSave(
+    () => storage.set(STORAGE_KEYS.DOWNLOAD_PATH, downloadPath.trim()),
+    [downloadPath],
+    { delay: 600 },
+  );
 
-  const handleSaveThreshold = () => {
-    const val = Math.max(1, Math.min(300, Number(watchedThreshold) || 20));
-    setWatchedThreshold(val);
-    storage.set(STORAGE_KEYS.WATCHED_THRESHOLD, val);
-    flash();
-  };
-
-  const flash = () => {
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
-  };
+  const clampThreshold = (v) => Math.max(1, Math.min(300, Number(v) || 20));
+  useAutoSave(
+    () =>
+      storage.set(
+        STORAGE_KEYS.WATCHED_THRESHOLD,
+        clampThreshold(watchedThreshold),
+      ),
+    [watchedThreshold],
+    { delay: 400 },
+  );
 
   // ── Clean handlers ─────────────────────────────────────────────────────────
 
@@ -3768,6 +3664,7 @@ export default function SettingsPage({
 
       {/* ── Sticky search & navigation bar ── */}
       <SettingsTopBar sectionRefs={sectionRefs} contentRef={contentRef} />
+      <SavedPill />
 
       <div
         ref={contentRef}
@@ -3787,13 +3684,13 @@ export default function SettingsPage({
           Settings
         </div>
         <div style={{ color: "var(--text3)", fontSize: 14, marginBottom: 48 }}>
-          App configuration for Popcorn-Time
+          Changes are saved as you make them.
         </div>
 
         {/* ══════════════════════════════════════════════════════════════════ */}
         {/* GROUP: GENERAL                                                     */}
         {/* ══════════════════════════════════════════════════════════════════ */}
-        <div ref={secUpdates} style={{ scrollMarginTop: 80 }}>
+        <div ref={secUpdates} className="settings-group">
           <SectionGroupHeader
             title="General"
             subtitle="App version, updates, API credentials and Languages"
@@ -3879,7 +3776,7 @@ export default function SettingsPage({
         {/* ══════════════════════════════════════════════════════════════════ */}
         {/* GROUP: CONTENT                                                     */}
         {/* ══════════════════════════════════════════════════════════════════ */}
-        <div ref={secContent} style={{ scrollMarginTop: 80 }}>
+        <div ref={secContent} className="settings-group">
           <SectionGroupHeader
             title="Content"
             subtitle="Parental controls and content filtering by age rating"
@@ -3944,17 +3841,6 @@ export default function SettingsPage({
                   options={AGE_LIMIT_OPTIONS}
                 />
               </div>
-
-              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                <button className="btn btn-primary" onClick={saveAgeSettings}>
-                  Save
-                </button>
-                {ageSaved && (
-                  <span style={{ fontSize: 13, color: "#48c774" }}>
-                    ✓ Saved
-                  </span>
-                )}
-              </div>
             </div>
           </div>
         </div>
@@ -3962,7 +3848,7 @@ export default function SettingsPage({
         {/* ══════════════════════════════════════════════════════════════════ */}
         {/* GROUP: PLAYBACK                                                    */}
         {/* ══════════════════════════════════════════════════════════════════ */}
-        <div ref={secPlayback} style={{ scrollMarginTop: 80 }}>
+        <div ref={secPlayback} className="settings-group">
           <SectionGroupHeader
             title="Playback"
             subtitle="Trailer source and auto-watched behavior"
@@ -4016,9 +3902,6 @@ export default function SettingsPage({
               >
                 {invidiousChecking ? "Checking…" : "Check"}
               </button>
-              <button className="btn btn-primary" onClick={saveInvidiousBase}>
-                Save
-              </button>
             </div>
 
             {invidiousStatus && (
@@ -4051,12 +3934,6 @@ export default function SettingsPage({
                 >
                   {invidiousStatus.msg}
                 </span>
-              </div>
-            )}
-
-            {invidiousSaved && (
-              <div style={{ marginTop: 10, fontSize: 13, color: "#48c774" }}>
-                ✓ Saved
               </div>
             )}
           </div>
@@ -4098,20 +3975,13 @@ export default function SettingsPage({
                   style={{ width: 90, marginBottom: 0 }}
                   value={watchedThreshold}
                   onChange={(e) => setWatchedThreshold(e.target.value)}
+                  onBlur={() => setWatchedThreshold(clampThreshold)}
                 />
                 <span style={{ fontSize: 14, color: "var(--text2)" }}>
                   seconds
                 </span>
               </div>
-              <button className="btn btn-primary" onClick={handleSaveThreshold}>
-                Save
-              </button>
             </div>
-            {saved && (
-              <div style={{ marginTop: 10, fontSize: 13, color: "#48c774" }}>
-                ✓ Saved
-              </div>
-            )}
           </div>
 
           <Divider />
@@ -4138,7 +4008,7 @@ export default function SettingsPage({
                   onChange={(val) => {
                     setAutoplayNextEnabled(val);
                     storage.set(STORAGE_KEYS.AUTOPLAY_NEXT_ENABLED, val);
-                    flash();
+                    announceSaved();
                   }}
                 />
                 <div>
@@ -4217,7 +4087,7 @@ export default function SettingsPage({
                           );
                           setAutoplayNextDuration(num);
                           storage.set(STORAGE_KEYS.AUTOPLAY_NEXT_DURATION, num);
-                          flash();
+                          announceSaved();
                         }}
                       />
                       <span style={{ fontSize: 14, color: "var(--text2)" }}>
@@ -4253,7 +4123,7 @@ export default function SettingsPage({
                       onChange={(val) => {
                         setAutoplayNextLayout(val);
                         storage.set(STORAGE_KEYS.AUTOPLAY_NEXT_LAYOUT, val);
-                        flash();
+                        announceSaved();
                       }}
                       options={[
                         { value: "left", label: "Left Side" },
@@ -4393,7 +4263,7 @@ export default function SettingsPage({
         {/* ══════════════════════════════════════════════════════════════════ */}
         {/* GROUP: SUBTITLES                                                   */}
         {/* ══════════════════════════════════════════════════════════════════ */}
-        <div ref={secSubtitles} style={{ scrollMarginTop: 80 }}>
+        <div ref={secSubtitles} className="settings-group">
           <SectionGroupHeader
             title="Subtitles"
             subtitle="Subtitle download source, preferred language, and API key"
@@ -4406,7 +4276,7 @@ export default function SettingsPage({
             {/* ══════════════════════════════════════════════════════════════════ */}
             {/* GROUP: DOWNLOADS                                                   */}
             {/* ══════════════════════════════════════════════════════════════════ */}
-            <div ref={secDownloads} style={{ scrollMarginTop: 80 }}>
+            <div ref={secDownloads} className="settings-group">
               <SectionGroupHeader
                 title="Downloads"
                 subtitle="Where downloaded video files are saved on disk"
@@ -4445,15 +4315,7 @@ export default function SettingsPage({
                       Browse …
                     </button>
                   )}
-                  <button className="btn btn-primary" onClick={handleSavePath}>
-                    Save
-                  </button>
                 </div>
-                {saved && (
-                  <div style={{ marginTop: 10, fontSize: 13, color: "#4caf50" }}>
-                    ✓ Saved
-                  </div>
-                )}
                 {!downloadPath && (
                   <div style={{ marginTop: 10, fontSize: 13, color: "var(--red)" }}>
                     ⚠ No download folder set - videos cannot be downloaded until you
@@ -4466,7 +4328,7 @@ export default function SettingsPage({
             {/* ══════════════════════════════════════════════════════════════════ */}
             {/* GROUP: NOTIFICATIONS                                               */}
             {/* ══════════════════════════════════════════════════════════════════ */}
-            <div ref={secNotifications} style={{ scrollMarginTop: 80 }}>
+            <div ref={secNotifications} className="settings-group">
               <SectionGroupHeader
                 title="Notifications"
                 subtitle="Desktop alerts for downloads and new episode releases"
@@ -4477,7 +4339,7 @@ export default function SettingsPage({
             {/* ══════════════════════════════════════════════════════════════════ */}
             {/* GROUP: DISCORD RICH PRESENCE                                       */}
             {/* ══════════════════════════════════════════════════════════════════ */}
-            <div ref={secDiscordRpc} style={{ scrollMarginTop: 80 }}>
+            <div ref={secDiscordRpc} className="settings-group">
               <SectionGroupHeader
                 title="Discord Rich Presence"
                 subtitle="Show what you're watching on your Discord profile"
@@ -4490,7 +4352,7 @@ export default function SettingsPage({
         {/* ══════════════════════════════════════════════════════════════════ */}
         {/* GROUP: INTERFACE                                                   */}
         {/* ══════════════════════════════════════════════════════════════════ */}
-        <div ref={secInterface} style={{ scrollMarginTop: 80 }}>
+        <div ref={secInterface} className="settings-group">
           <SectionGroupHeader
             title="Interface"
             subtitle="Home layout, start page, appearance, and display options"
@@ -4505,7 +4367,7 @@ export default function SettingsPage({
         {/* ══════════════════════════════════════════════════════════════════ */}
         {/* GROUP: LIBRARY                                                     */}
         {/* ══════════════════════════════════════════════════════════════════ */}
-        <div ref={secLibrary} style={{ scrollMarginTop: 80 }}>
+        <div ref={secLibrary} className="settings-group">
           <SectionGroupHeader
             title="Library"
             subtitle="Watchlist sort order and watch history preferences"
@@ -4516,7 +4378,7 @@ export default function SettingsPage({
         {/* ══════════════════════════════════════════════════════════════════ */}
         {/* GROUP: BACKUP                                                      */}
         {/* ══════════════════════════════════════════════════════════════════ */}
-        <div ref={secBackup} style={{ scrollMarginTop: 80 }}>
+        <div ref={secBackup} className="settings-group">
           <SectionGroupHeader
             title="Backup & Restore"
             subtitle="Export your data or restore from a previous backup file"
@@ -4527,7 +4389,7 @@ export default function SettingsPage({
         {/* ══════════════════════════════════════════════════════════════════ */}
         {/* GROUP: STORAGE & DATA                                              */}
         {/* ══════════════════════════════════════════════════════════════════ */}
-        <div ref={secStorage} style={{ scrollMarginTop: 80 }}>
+        <div ref={secStorage} className="settings-group">
           <SectionGroupHeader
             title="Storage & Data"
             subtitle="Clear cache, watch progress, downloads, or reset the entire app"

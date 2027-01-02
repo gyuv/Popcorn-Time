@@ -13,7 +13,17 @@ import {
 } from "../Icons";
 
 /** Pill that opens a list: a popover on large screens, a sheet on phones. */
-function FilterMenu({ id, label, icon, active, open, setOpen, options, onPick, multi }) {
+function FilterMenu({
+  id,
+  label,
+  icon,
+  active,
+  open,
+  setOpen,
+  options,
+  onPick,
+  multi,
+}) {
   const ref = useRef(null);
   useEffect(() => {
     if (!open) return;

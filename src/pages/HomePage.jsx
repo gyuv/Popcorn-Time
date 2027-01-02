@@ -11,6 +11,7 @@ import { tmdbFetch } from "../utils/api";
 import { useRatings, getRatingForItem } from "../utils/useRatings";
 import { isRestricted } from "../utils/ageRating";
 import { storage } from "../utils/storage";
+import { SETTINGS_SAVED_EVENT } from "../utils/useAutoSave";
 import { loadHomeLayout, loadHomeViewMode } from "../utils/homeLayout";
 import {
   isAndroidTv,
@@ -143,11 +144,19 @@ export default function HomePage({
       .join(" · ");
   }, [selectedLangs]);
 
-  // Load layout config (order + visibility) once on mount
-  const [layout] = useState(() => loadHomeLayout());
+  // Home stays mounted behind Settings, so layout changes are applied live.
+  const [layout, setLayout] = useState(loadHomeLayout);
+  const [viewMode, setViewMode] = useState(loadHomeViewMode);
+  useEffect(() => {
+    const onSaved = () => {
+      setLayout(loadHomeLayout());
+      setViewMode(loadHomeViewMode());
+    };
+    window.addEventListener(SETTINGS_SAVED_EVENT, onSaved);
+    return () => window.removeEventListener(SETTINGS_SAVED_EVENT, onSaved);
+  }, []);
   const { order: rowOrder, visible: rowVisible } = layout;
 
-  const [viewMode] = useState(() => loadHomeViewMode());
   const [iosBannerDismissed, setIosBannerDismissed] = useState(
     () => !!storage.get("iosBannerDismissed"),
   );
@@ -518,8 +527,22 @@ export default function HomePage({
         </section>
       );
     return (
-      <Shelf key={key} id={key} title={title} ranked={ranked}>
-        {items.map((i) => cardFor(i))}
+      <Shelf
+        key={key}
+        id={key}
+        title={title}
+        ranked={ranked && viewMode === "shelf"}
+        variant={viewMode === "shelf" ? null : viewMode}
+      >
+        {items.map((item, index) =>
+          cardFor(item, {
+            // Scenes instead of posters; Spotlight only enlarges its first title.
+            landscape:
+              viewMode === "mosaic" ||
+              viewMode === "filmstrip" ||
+              (viewMode === "spotlight" && index === 0),
+          }),
+        )}
       </Shelf>
     );
   };
@@ -555,6 +578,7 @@ export default function HomePage({
   };
 
   const rows = {
+    continue: renderContinue,
     latestMovies: () =>
       renderRow(
         "latestMovies",
@@ -670,8 +694,8 @@ export default function HomePage({
 
       {ready && !isFiltered && (
         <>
-          {/* Pick up where you left off comes before any browsing. */}
-          {rowVisible.continue && renderContinue()}
+          {/* Resuming comes before browsing, unless the row was moved down. */}
+          {rowOrder[0] === "continue" && visibleRow("continue")}
           <ToolTiles
             tonight={tonight}
             onSurprise={() => {
@@ -737,7 +761,9 @@ export default function HomePage({
             )}
           </div>
         ) : (
-          rowOrder.map(visibleRow)
+          rowOrder
+            .filter((id, i) => !(i === 0 && id === "continue"))
+            .map(visibleRow)
         ))}
     </div>
   );
