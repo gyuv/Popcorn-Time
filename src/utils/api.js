@@ -139,8 +139,11 @@ function withLanguage(path) {
   return `${path}${sep}language=${lang}`;
 }
 
-export const imgUrl = (path, size = "w500") =>
-  path ? `${IMG_BASE}/${size}${path}` : null;
+export const imgUrl = (path, size = "w500") => {
+  if (!path) return null;
+  if (/^https?:\/\//i.test(path)) return path;
+  return `${IMG_BASE}/${size}${path}`;
+};
 
 // Global auth-error callback, registered by App on mount
 let _onAuthError = null;

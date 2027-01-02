@@ -1,11 +1,13 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { tmdbFetch } from "./api";
+import { fetchFreudxCatalog } from "./freudx";
 
 export const CATEGORIES = [
   { id: "all", label: "All" },
   { id: "movie", label: "Movies" },
   { id: "tv", label: "Series" },
   { id: "anime", label: "Anime" },
+  { id: "cc", label: "CC" },
 ];
 
 export const GENRES = [
@@ -60,7 +62,23 @@ export async function fetchDiscoverPage({
   itemRestricted,
 }) {
   const genreObj = GENRES.find((g) => g.id === genreId);
-  const isCc = genreId === "cc";
+  const isCc = genreId === "cc" || category === "cc";
+  if (isCc) {
+    try {
+      const freudxItems = await fetchFreudxCatalog(pageNum);
+      if (freudxItems.length > 0) {
+        return {
+          items: itemRestricted
+            ? freudxItems.filter((item) => !itemRestricted(item))
+            : freudxItems,
+          hasMore: freudxItems.length >= 12,
+          totalResults: freudxItems.length,
+        };
+      }
+    } catch {
+      // fall through to TMDB CC fallback if Freudx is unreachable
+    }
+  }
   const sortObj = SORTS.find((s) => s.id === sortBy) || SORTS[0];
   const minVotes = isCc
     ? sortBy === "vote_average.desc"
@@ -212,7 +230,8 @@ export function useDiscoverResults({
 
   useEffect(() => {
     const gen = ++genRef.current;
-    if (!apiKey || offline || !isFiltered) {
+    const isCcMode = prefs.category === "cc" || prefs.genreId === "cc";
+    if ((!apiKey && !isCcMode) || offline || !isFiltered) {
       setItems([]);
       setPage(1);
       setHasMore(false);

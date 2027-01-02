@@ -32,6 +32,7 @@ import {
   AFTERLIGHT_SERVERS,
   getNextAfterlightServer,
 } from "../utils/api";
+import { fetchFreudxServers } from "../utils/freudx";
 import {
   PlayIcon,
   BookmarkIcon,
@@ -171,6 +172,8 @@ export default function MoviePage({
   const [collection, setCollection] = useState(null); // { name, parts }
   // Webview loading overlay
   const [webviewLoading, setWebviewLoading] = useState(false);
+  const [freudxServers, setFreudxServers] = useState([]);
+  const [freudxServerIdx, setFreudxServerIdx] = useState(0);
   const [afterlightServer, setAfterlightServer] = useState(
     () => AFTERLIGHT_SERVERS[0].id,
   );
@@ -213,6 +216,9 @@ export default function MoviePage({
   // anime route (AniList id + episode 1 + sub/dub) when AniList data exists;
   // otherwise the regular TMDB movie route is used.
   const playerDirectUrl = useMemo(() => {
+    if (item.isFreudx) {
+      return freudxServers[freudxServerIdx]?.embedUrl || null;
+    }
     if (isAnime && sourceSupportsAnime(playerSource) && anilistData?.id) {
       const animeUrl = getAnimeSourceUrl(
         playerSource,
@@ -240,6 +246,9 @@ export default function MoviePage({
     );
   }, [
     isAnime,
+    item.isFreudx,
+    freudxServers,
+    freudxServerIdx,
     playerSource,
     afterlightServer,
     anilistData,
@@ -341,6 +350,19 @@ export default function MoviePage({
 
   useEffect(() => {
     let mounted = true;
+    if (item.isFreudx) {
+      setDetails(item);
+      setFreudxServers([]);
+      setFreudxServerIdx(0);
+      fetchFreudxServers(item.freudxUrl)
+        .then((servers) => {
+          if (mounted) setFreudxServers(servers);
+        })
+        .catch(() => {});
+      return () => {
+        mounted = false;
+      };
+    }
     tmdbFetch(`/movie/${item.id}`, apiKey)
       .then((d) => {
         if (mounted) setDetails(d);
@@ -351,9 +373,10 @@ export default function MoviePage({
     return () => {
       mounted = false;
     };
-  }, [item.id, apiKey]);
+  }, [item.id, item.isFreudx, item.freudxUrl, apiKey]);
 
   useEffect(() => {
+    if (item.isFreudx) return;
     let mounted = true;
     fetchMovieRating(item.id, apiKey, ratingCountry).then((r) => {
       if (mounted) setRating(r);
@@ -361,9 +384,10 @@ export default function MoviePage({
     return () => {
       mounted = false;
     };
-  }, [item.id, apiKey, ratingCountry]);
+  }, [item.id, item.isFreudx, apiKey, ratingCountry]);
 
   useEffect(() => {
+    if (item.isFreudx) return;
     let mounted = true;
     tmdbFetch(`/movie/${item.id}/videos`, apiKey)
       .then((data) => {
@@ -716,6 +740,17 @@ export default function MoviePage({
         return;
       }
       settled = true;
+      if (item.isFreudx) {
+        if (freudxServerIdx + 1 < freudxServers.length) {
+          const nextIdx = freudxServerIdx + 1;
+          onToast?.(`Switching to ${freudxServers[nextIdx].label}…`);
+          setWebviewLoading(true);
+          setFreudxServerIdx(nextIdx);
+        } else {
+          setWebviewLoading(false);
+        }
+        return;
+      }
       if (playerSource === "afterlight") {
         triedAfterlightRef.current.add(afterlightServer);
         const nextSub = getNextAfterlightServer(
@@ -765,7 +800,7 @@ export default function MoviePage({
       wv.removeEventListener("did-finish-load", onFinish);
       wv.removeEventListener("did-fail-load", onFail);
     };
-  }, [playing, playerSource, afterlightServer, item.id]);
+  }, [playing, playerSource, afterlightServer, item.id, item.isFreudx, freudxServers, freudxServerIdx]);
 
   // ── Auto-track progress + auto-watched every 5s ──────────────────────────
   useEffect(() => {
@@ -1427,10 +1462,12 @@ export default function MoviePage({
                 title="Change source"
               >
                 <SourceIcon />
-                {PLAYER_SOURCES.find((s) => s.id === playerSource)?.label ??
-                  "Source"}
+                {item.isFreudx
+                  ? (freudxServers[freudxServerIdx]?.label ?? "Freudx")
+                  : (PLAYER_SOURCES.find((s) => s.id === playerSource)?.label ??
+                    "Source")}
               </button>
-              {playerSource === "afterlight" && (
+              {!item.isFreudx && playerSource === "afterlight" && (
                 <button
                   ref={afterlightRef}
                   className="player-overlay-btn"
@@ -1558,7 +1595,28 @@ export default function MoviePage({
                 style={{ top: menuPos.top, left: menuPos.left }}
                 onClick={(e) => e.stopPropagation()}
               >
-                {PLAYER_SOURCES.filter(
+                {item.isFreudx
+                  ? freudxServers.map((srv, idx) => (
+                      <button
+                        key={srv.id}
+                        className={
+                          "source-dropdown__item" +
+                          (freudxServerIdx === idx
+                            ? " source-dropdown__item--active"
+                            : "")
+                        }
+                        onClick={() => {
+                          setShowSourceMenu(false);
+                          if (idx === freudxServerIdx) return;
+                          setWebviewLoading(true);
+                          setFreudxServerIdx(idx);
+                        }}
+                      >
+                        <span>{srv.label}</span>
+                        <span className="source-dropdown__note">CC</span>
+                      </button>
+                    ))
+                  : PLAYER_SOURCES.filter(
                   (src) => !src.async || !!window.electron?.resolveHiAnime,
                 ).map((src) => (
                   <button
