@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { tmdbFetch } from "./api";
 import { fetchFreudxCatalog } from "./freudx";
+import { fetchKpmCatalog } from "./kpm";
 
 export const CATEGORIES = [
   { id: "all", label: "All" },
@@ -65,18 +66,29 @@ export async function fetchDiscoverPage({
   const isCc = genreId === "cc" || category === "cc";
   if (isCc) {
     try {
-      const freudxItems = await fetchFreudxCatalog(pageNum);
-      if (freudxItems.length > 0) {
+      const [fxRes, kpmRes] = await Promise.allSettled([
+        fetchFreudxCatalog(pageNum),
+        fetchKpmCatalog(pageNum),
+      ]);
+      const fx = fxRes.status === "fulfilled" ? fxRes.value : [];
+      const kpm = kpmRes.status === "fulfilled" ? kpmRes.value : [];
+      const combined = [];
+      const maxLen = Math.max(fx.length, kpm.length);
+      for (let i = 0; i < maxLen; i++) {
+        if (kpm[i]) combined.push(kpm[i]);
+        if (fx[i]) combined.push(fx[i]);
+      }
+      if (combined.length > 0) {
         return {
           items: itemRestricted
-            ? freudxItems.filter((item) => !itemRestricted(item))
-            : freudxItems,
-          hasMore: freudxItems.length >= 12,
-          totalResults: freudxItems.length,
+            ? combined.filter((item) => !itemRestricted(item))
+            : combined,
+          hasMore: fx.length >= 12 || kpm.length >= 12,
+          totalResults: combined.length,
         };
       }
     } catch {
-      // fall through to TMDB CC fallback if Freudx is unreachable
+      // fall through to TMDB CC fallback if both are unreachable
     }
   }
   const sortObj = SORTS.find((s) => s.id === sortBy) || SORTS[0];

@@ -33,6 +33,7 @@ import {
   getNextAfterlightServer,
 } from "../utils/api";
 import { fetchFreudxServers } from "../utils/freudx";
+import { fetchKpmServers, searchKpmByTitle } from "../utils/kpm";
 import {
   PlayIcon,
   BookmarkIcon,
@@ -174,6 +175,8 @@ export default function MoviePage({
   const [webviewLoading, setWebviewLoading] = useState(false);
   const [freudxServers, setFreudxServers] = useState([]);
   const [freudxServerIdx, setFreudxServerIdx] = useState(0);
+  const [kpmServers, setKpmServers] = useState([]);
+  const [kpmServerIdx, setKpmServerIdx] = useState(0);
   const [afterlightServer, setAfterlightServer] = useState(
     () => AFTERLIGHT_SERVERS[0].id,
   );
@@ -219,6 +222,9 @@ export default function MoviePage({
     if (item.isFreudx) {
       return freudxServers[freudxServerIdx]?.embedUrl || null;
     }
+    if (item.isKpm || playerSource === "kpm") {
+      return kpmServers[kpmServerIdx]?.embedUrl || null;
+    }
     if (isAnime && sourceSupportsAnime(playerSource) && anilistData?.id) {
       const animeUrl = getAnimeSourceUrl(
         playerSource,
@@ -247,8 +253,11 @@ export default function MoviePage({
   }, [
     isAnime,
     item.isFreudx,
+    item.isKpm,
     freudxServers,
     freudxServerIdx,
+    kpmServers,
+    kpmServerIdx,
     playerSource,
     afterlightServer,
     anilistData,
@@ -363,6 +372,19 @@ export default function MoviePage({
         mounted = false;
       };
     }
+    if (item.isKpm) {
+      setDetails(item);
+      setKpmServers([]);
+      setKpmServerIdx(0);
+      fetchKpmServers(item.kpmUrl)
+        .then((servers) => {
+          if (mounted) setKpmServers(servers);
+        })
+        .catch(() => {});
+      return () => {
+        mounted = false;
+      };
+    }
     tmdbFetch(`/movie/${item.id}`, apiKey)
       .then((d) => {
         if (mounted) setDetails(d);
@@ -376,7 +398,7 @@ export default function MoviePage({
   }, [item.id, item.isFreudx, item.freudxUrl, apiKey]);
 
   useEffect(() => {
-    if (item.isFreudx) return;
+    if (item.isFreudx || item.isKpm) return;
     let mounted = true;
     fetchMovieRating(item.id, apiKey, ratingCountry).then((r) => {
       if (mounted) setRating(r);
@@ -384,10 +406,10 @@ export default function MoviePage({
     return () => {
       mounted = false;
     };
-  }, [item.id, item.isFreudx, apiKey, ratingCountry]);
+  }, [item.id, item.isFreudx, item.isKpm, apiKey, ratingCountry]);
 
   useEffect(() => {
-    if (item.isFreudx) return;
+    if (item.isFreudx || item.isKpm) return;
     let mounted = true;
     tmdbFetch(`/movie/${item.id}/videos`, apiKey)
       .then((data) => {
@@ -699,6 +721,24 @@ export default function MoviePage({
     // playerSource: the webview is remounted when the UA mode changes
   }, [playing, gamepadEnabled, playerSource]);
 
+  // Resolve KPM consolidated server when user selects "KPM" on any movie
+  useEffect(() => {
+    if (item.isKpm || item.isFreudx || playerSource !== "kpm" || !playing) return;
+    let mounted = true;
+    setKpmServers([]);
+    setKpmServerIdx(0);
+    searchKpmByTitle(title)
+      .then(async (matches) => {
+        if (!mounted || !matches.length) return;
+        const servers = await fetchKpmServers(matches[0].kpmUrl);
+        if (mounted) setKpmServers(servers);
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, [item.isKpm, item.isFreudx, playerSource, playing, title]);
+
   // Attach webview load events so we know when the new source has painted,
   // and automatically fail over to the next server if an embed fails or stalls.
   useEffect(() => {
@@ -746,6 +786,17 @@ export default function MoviePage({
           onToast?.(`Switching to ${freudxServers[nextIdx].label}…`);
           setWebviewLoading(true);
           setFreudxServerIdx(nextIdx);
+        } else {
+          setWebviewLoading(false);
+        }
+        return;
+      }
+      if (item.isKpm) {
+        if (kpmServerIdx + 1 < kpmServers.length) {
+          const nextIdx = kpmServerIdx + 1;
+          onToast?.(`Switching to ${kpmServers[nextIdx].label}…`);
+          setWebviewLoading(true);
+          setKpmServerIdx(nextIdx);
         } else {
           setWebviewLoading(false);
         }
@@ -1464,10 +1515,12 @@ export default function MoviePage({
                 <SourceIcon />
                 {item.isFreudx
                   ? (freudxServers[freudxServerIdx]?.label ?? "Freudx")
-                  : (PLAYER_SOURCES.find((s) => s.id === playerSource)?.label ??
-                    "Source")}
+                  : item.isKpm
+                    ? (kpmServers[kpmServerIdx]?.label ?? "KPM")
+                    : (PLAYER_SOURCES.find((s) => s.id === playerSource)?.label ??
+                      "Source")}
               </button>
-              {!item.isFreudx && playerSource === "afterlight" && (
+              {!item.isFreudx && !item.isKpm && playerSource === "afterlight" && (
                 <button
                   ref={afterlightRef}
                   className="player-overlay-btn"
@@ -1616,7 +1669,28 @@ export default function MoviePage({
                         <span className="source-dropdown__note">CC</span>
                       </button>
                     ))
-                  : PLAYER_SOURCES.filter(
+                  : item.isKpm
+                    ? kpmServers.map((srv, idx) => (
+                        <button
+                          key={srv.id}
+                          className={
+                            "source-dropdown__item" +
+                            (kpmServerIdx === idx
+                              ? " source-dropdown__item--active"
+                              : "")
+                          }
+                          onClick={() => {
+                            setShowSourceMenu(false);
+                            if (idx === kpmServerIdx) return;
+                            setWebviewLoading(true);
+                            setKpmServerIdx(idx);
+                          }}
+                        >
+                          <span>{srv.label}</span>
+                          <span className="source-dropdown__note">KPM</span>
+                        </button>
+                      ))
+                    : PLAYER_SOURCES.filter(
                   (src) => !src.async || !!window.electron?.resolveHiAnime,
                 ).map((src) => (
                   <button

@@ -377,6 +377,19 @@ export const PLAYER_SOURCES = [
     tvUrl: (id, season, ep) => `https://vidora.ac/tv/${id}/${season}/${ep}`,
   },
   {
+    id: "kpm",
+    label: "KPM",
+    tag: "CC",
+    note: "Consolidated",
+    supportsProgress: true,
+    isKpmSource: true,
+    movieOnly: true,
+    colorParam: null,
+    langParam: null,
+    params: {},
+    movieUrl: () => "https://koreanpornmovie.com/",
+  },
+  {
     id: "devideosrc",
     label: "DeVideoSrc",
     tag: null,
@@ -547,6 +560,9 @@ export const getSourceUrl = (
 ) => {
   const baseSrc =
     PLAYER_SOURCES.find((s) => s.id === sourceId) ?? PLAYER_SOURCES[0];
+  if (baseSrc.id === "kpm") {
+    return extraParams?.kpmResolvedUrl || null;
+  }
   const src =
     baseSrc.id === "afterlight"
       ? AFTERLIGHT_SERVERS.find((s) => s.id === extraParams?.afterlightServer) ??
