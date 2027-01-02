@@ -21,6 +21,7 @@ export const DEFAULT_TV_PREFS = {
   cardStyle: "poster", // "poster" | "landscape"
   autoFullscreen: true,
   heroAutoCycle: true,
+  ambient: true, // slideshow while the remote is idle
   preferredLanguages: [], // empty = all languages; e.g. ["en", "hi", "ta"]
   category: "all", // "all" | "movie" | "tv" | "anime"
   genreId: "all",

@@ -9,6 +9,7 @@ import {
 import { imgUrl, isAnimeContent } from "../utils/api";
 import { isAndroidTv } from "../utils/platform";
 import { SavedContext } from "../utils/savedContext";
+import { useLongPress } from "../utils/useLongPress";
 import {
   PlayIcon,
   FilmIcon,
@@ -70,14 +71,23 @@ const MediaCard = memo(function MediaCard({
   // For TV series cards without a specific episode, watched marking is disabled
   const canMarkWatched = !isTV || (item.season != null && item.episode != null);
 
+  const hold = useLongPress(() =>
+    window.dispatchEvent(new CustomEvent("popcorntime:peek", { detail: item })),
+  );
   const openMenu = useCallback(
     (e) => {
-      if (!canMarkWatched) return; // no context menu for whole series
+      // A long press on a touch screen opens the quick look instead.
+      const pointer = e.nativeEvent.pointerType;
+      if (pointer ? pointer !== "mouse" : matchMedia("(hover: none)").matches) {
+        e.preventDefault();
+        return;
+      }
+      if (!canMarkWatched || isUnreleased) return; // no context menu for whole series
       e.preventDefault();
       e.stopPropagation();
       setMenu({ x: e.clientX, y: e.clientY });
     },
-    [canMarkWatched],
+    [canMarkWatched, isUnreleased],
   );
 
   useEffect(() => {
@@ -108,7 +118,8 @@ const MediaCard = memo(function MediaCard({
         className={`card${landscape ? " card--landscape" : ""}${isWatched ? " ep-watched" : ""}${isUnreleased ? " card--unreleased" : ""}`}
         data-card-key={`${isTV ? "tv" : "movie"}_${item.id}`}
         onClick={onClick}
-        onContextMenu={isUnreleased ? undefined : openMenu}
+        onContextMenu={openMenu}
+        {...(isAndroidTv() ? null : hold)}
       >
         <div className="card-poster">
           {(landscape ? item.backdrop_path || item.poster_path : item.poster_path) ? (

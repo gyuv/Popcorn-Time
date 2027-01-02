@@ -3692,3 +3692,652 @@ html.android-tv .update-toast {
     bottom: 30px;
     width: 440px;
 }
+
+/* ══ TV: living stage, side menu, one row at a time ══════════════════════════ */
+html.android-tv {
+    --rail: 72px;
+    --gutter: 92px; /* clears the side menu, and the overscan on the right */
+}
+
+html.android-tv .tv-search-overlay,
+html.android-tv .modal-overlay {
+    --gutter: 32px;
+}
+
+html.android-tv .main,
+html.android-tv .main[data-page="history"],
+html.android-tv .main[data-page="settings"],
+html.android-tv .main[data-page="downloads"] {
+    padding-top: 0 !important;
+    scroll-padding: 40px 0 150px;
+}
+
+html.android-tv .main[data-page="history"],
+html.android-tv .main[data-page="settings"],
+html.android-tv .main[data-page="downloads"] {
+    padding-top: 20px !important;
+}
+
+html.android-tv .main[data-page="home"] {
+    padding: 0 !important;
+    overflow: hidden;
+}
+
+/* Side menu */
+html.android-tv .tv-topbar {
+    top: 0;
+    right: auto;
+    bottom: 0;
+    width: var(--rail);
+    height: auto;
+    padding: 20px 10px 16px;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    overflow: hidden;
+    border: 0;
+    box-shadow: none;
+    background: linear-gradient(to right, rgba(6, 7, 9, 0.82), rgba(6, 7, 9, 0.4) 70%, transparent);
+    backdrop-filter: none;
+}
+
+html.android-tv .tv-topbar:focus-within {
+    width: 300px;
+    background: linear-gradient(to right, rgba(6, 7, 9, 0.98) 55%, rgba(6, 7, 9, 0.8) 78%, transparent);
+}
+
+html.android-tv .tv-brand {
+    height: 52px;
+    margin-bottom: 6px;
+    padding: 0 9px;
+    gap: 14px;
+}
+
+html.android-tv .tv-brand-logo {
+    width: 34px;
+    height: 34px;
+    box-shadow: none;
+}
+
+html.android-tv .tv-topbar-nav {
+    flex: 1;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: center;
+    gap: 4px;
+    padding: 0;
+    border-radius: 0;
+}
+
+html.android-tv .tv-topbar-right {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+}
+
+html.android-tv .tv-nav-pill,
+html.android-tv .tv-nav-pill.app-update {
+    width: 52px;
+    height: 46px;
+    margin: 0;
+    padding: 0 15px;
+    gap: 20px;
+    border: 0;
+    border-radius: 14px;
+    background: transparent;
+    box-shadow: none;
+    color: rgba(255, 255, 255, 0.66);
+    font-size: 17px;
+    font-weight: 650;
+    overflow: hidden;
+    transition: none;
+}
+
+html.android-tv .tv-nav-pill svg {
+    width: 22px;
+    height: 22px;
+    color: inherit;
+}
+
+html.android-tv .tv-nav-pill span,
+html.android-tv .tv-topbar .app-brand-name {
+    opacity: 0;
+}
+
+html.android-tv .tv-topbar:focus-within .tv-nav-pill {
+    width: 210px;
+}
+
+html.android-tv .tv-topbar:focus-within .tv-nav-pill span,
+html.android-tv .tv-topbar:focus-within .app-brand-name {
+    opacity: 1;
+    transition: opacity 0.2s 0.05s;
+}
+
+html.android-tv .tv-nav-pill--active {
+    color: var(--accent);
+}
+
+html.android-tv .tv-nav-pill.app-update {
+    color: var(--accent);
+}
+
+html.android-tv .tv-nav-pill.gamepad-focused {
+    background: var(--accent);
+    color: var(--on-accent);
+    outline: none !important;
+    box-shadow: none !important;
+}
+
+html.android-tv .tv-clock {
+    width: 52px;
+    margin: 8px 0 0;
+    padding: 0;
+    text-align: center;
+    font-size: 14px;
+    letter-spacing: 0;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Stage */
+.tv-home {
+    --row-card: 146px;
+    --rows-h: calc(146px * 1.5 * var(--thumb-scale, 1) + 146px);
+    position: relative;
+    height: 100vh;
+    padding: 0;
+    overflow: hidden;
+    background: var(--bg);
+}
+
+body.compact-mode .tv-home {
+    --rows-h: calc(112px * 1.5 * var(--thumb-scale, 1) + 146px);
+}
+
+.tv-stage,
+.tv-stage-art,
+.tv-stage-shade {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+}
+
+.tv-stage-art {
+    background-size: cover;
+    background-position: center 20%;
+    animation: stage-in 0.7s ease both;
+}
+
+@keyframes stage-in {
+    from { opacity: 0; }
+}
+
+.tv-stage-shade {
+    background:
+        linear-gradient(to top, var(--bg) 6%, rgba(8, 9, 12, 0.9) 38%, rgba(8, 9, 12, 0.28) 62%, transparent 80%),
+        linear-gradient(to right, rgba(8, 9, 12, 0.92), rgba(8, 9, 12, 0.66) 34%, transparent 70%);
+}
+
+.tv-stage--quiet .tv-stage-shade {
+    background: rgba(8, 9, 12, 0.9);
+}
+
+.tv-stage-info {
+    position: absolute;
+    left: var(--gutter);
+    right: 48px;
+    bottom: calc(var(--rows-h) + 12px);
+}
+
+.tv-stage-text {
+    width: 600px;
+    animation: stage-text 0.4s var(--ease) both;
+}
+
+@keyframes stage-text {
+    from { opacity: 0; transform: translateY(10px); }
+}
+
+.tv-stage-kicker {
+    display: block;
+    min-height: 20px;
+    color: var(--accent);
+    font-size: 14px;
+    font-weight: 700;
+}
+
+.tv-stage-title {
+    margin: 4px 0 10px;
+    font-size: 46px;
+    line-height: 1.04;
+    font-weight: 800;
+    letter-spacing: -0.05em;
+    color: #fff;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    padding-bottom: 3px;
+}
+
+.tv-stage-title img {
+    display: block;
+    max-width: 340px;
+    max-height: 104px;
+    object-fit: contain;
+    object-position: left bottom;
+}
+
+.tv-stage-facts {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    font-size: 15px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.86);
+}
+
+.tv-stage-facts b {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--accent);
+}
+
+.tv-stage-overview {
+    margin-top: 9px;
+    font-size: 15px;
+    line-height: 1.5;
+    color: rgba(255, 255, 255, 0.78);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    /* With very large posters there is no room left, so the text goes. */
+    max-height: calc((430px - var(--rows-h)) * 99);
+}
+
+.tv-stage-progress {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-top: 11px;
+    font-size: 14px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.86);
+}
+
+.tv-stage-progress div {
+    width: 170px;
+    height: 5px;
+    border-radius: 3px;
+    background: rgba(255, 255, 255, 0.22);
+    overflow: hidden;
+}
+
+.tv-stage-progress i {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+}
+
+.tv-stage-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 16px;
+}
+
+/* While browsing the rows, only the focused thing should look active. */
+.tv-stage-actions--rest .btn-primary:not(.gamepad-focused) {
+    background: rgba(255, 255, 255, 0.13);
+    color: #fff;
+}
+
+html.android-tv .tv-stage-actions .tv-cta-btn {
+    min-height: 44px;
+    padding: 0 20px;
+    font-size: 15px;
+}
+
+.tv-stage-reel {
+    display: flex;
+    gap: 9px;
+    margin-left: auto;
+}
+
+html.android-tv .tv-stage-reel .tv-reel-thumb {
+    width: 76px;
+    height: 44px;
+}
+
+/* Rows */
+.tv-rows {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: var(--rows-h);
+    overflow: hidden;
+}
+
+.tv-rows::after {
+    content: "";
+    display: block;
+    height: 100%;
+}
+
+.tv-home--grid .tv-rows {
+    top: 0;
+    height: auto;
+    overflow-y: auto;
+    scroll-padding: 110px 0 120px;
+}
+
+.tv-home--grid .tv-rows::after {
+    height: 40px;
+}
+
+html.android-tv .tv-rows .tv-shelves {
+    display: block;
+    padding: 0;
+}
+
+html.android-tv .tv-rows .tv-shelf,
+html.android-tv .tv-rows .tools {
+    margin: 0;
+    padding: 4px 0 22px;
+}
+
+html.android-tv .tv-rows .tools {
+    padding: 14px 48px 34px var(--gutter);
+}
+
+html.android-tv .tv-rows .tv-shelf-header {
+    margin: 0;
+    padding: 0 48px 0 var(--gutter);
+}
+
+html.android-tv .tv-rows .tv-shelf-title {
+    font-size: 21px;
+}
+
+html.android-tv .tv-rows .tv-shelf-track,
+html.android-tv .tv-rows .tv-shelf-track.shelf-track--filmstrip {
+    gap: 18px;
+    margin: 0 0 0 calc(var(--gutter) - 12px);
+    padding: 14px 60vw 14px 12px;
+}
+
+html.android-tv .tv-rows .tv-shelf-track.shelf-track--mosaic {
+    gap: 12px;
+}
+
+html.android-tv .tv-rows .tv-shelf-track.shelf-track--filmstrip {
+    padding-top: 32px;
+    padding-bottom: 32px;
+}
+
+html.android-tv .tv-home--grid .tv-filter-toggle-bar {
+    padding: 26px 48px 16px var(--gutter);
+    margin: 0;
+}
+
+html.android-tv .tv-home--grid .tv-filter-shell {
+    margin: 0 48px 20px var(--gutter);
+}
+
+html.android-tv .tv-home--grid .tv-shelf > .cards-grid {
+    padding: 16px 48px 16px var(--gutter);
+    grid-template-columns: repeat(auto-fill, minmax(calc(142px * var(--thumb-scale, 1)), 1fr));
+}
+
+/* Ambient slideshow */
+.tv-ambient-overlay {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 4500;
+    overflow: hidden;
+    background: #000;
+}
+
+.tv-ambient-art {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    background-size: cover;
+    background-position: center;
+    animation: stage-in 1.6s ease both, ambient-drift 16s linear both;
+}
+
+@keyframes ambient-drift {
+    from { transform: scale(1); }
+    to { transform: scale(1.07); }
+}
+
+.tv-ambient-overlay::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 55%;
+    background: linear-gradient(to top, rgba(0, 0, 0, 0.85), transparent);
+}
+
+.tv-ambient-clock {
+    position: absolute;
+    left: 64px;
+    bottom: 48px;
+    z-index: 1;
+    font-size: 92px;
+    line-height: 1;
+    font-weight: 300;
+    letter-spacing: -0.05em;
+    color: #fff;
+}
+
+.tv-ambient-open,
+html.android-tv .tv-ambient-open.gamepad-focused {
+    position: absolute;
+    right: 64px;
+    bottom: 52px;
+    z-index: 1;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: #fff;
+    text-align: right;
+    outline: none !important;
+    box-shadow: none !important;
+    transform: none !important;
+}
+
+.tv-ambient-open strong {
+    display: block;
+    font-size: 26px;
+    font-weight: 800;
+    letter-spacing: -0.04em;
+}
+
+.tv-ambient-open span {
+    font-size: 14px;
+    color: rgba(255, 255, 255, 0.7);
+}
+
+.tv-ambient-close {
+    display: none;
+}
+
+html.android-tv .detail-content {
+    padding-top: 40px;
+    padding-right: 48px;
+}
+
+html.android-tv .tv-rows .tv-shelf-track {
+    scroll-snap-type: none;
+}
+
+.tv-stage-actions .btn:not(.gamepad-focused) svg {
+    color: inherit;
+}
+
+.tv-stage-actions--rest .btn-primary:not(.gamepad-focused) svg {
+    fill: #fff;
+}
+
+.tv-stage-actions--tile {
+    opacity: 0;
+}
+
+html.android-tv .shelf-track--mosaic > .card:not(:nth-child(5n + 1)) .card-age-badge {
+    display: none;
+}
+
+html.android-tv .tv-topbar:focus-within {
+    background: linear-gradient(to right, #060709 62%, rgba(6, 7, 9, 0.86) 80%, transparent);
+}
+
+/* ── Quick look (press and hold a poster) ────────────────────────────────── */
+html:not(.android-tv) .card {
+    -webkit-touch-callout: none;
+}
+
+@media (hover: none) {
+    html:not(.android-tv) .card {
+        -webkit-user-select: none;
+        user-select: none;
+        touch-action: manipulation;
+    }
+}
+
+.peek-overlay {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 3000;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.66);
+    animation: stage-in 0.2s ease both;
+}
+
+.peek-sheet {
+    width: 100%;
+    max-width: 560px;
+    max-height: 92vh;
+    overflow: hidden;
+    border-radius: 28px 28px 0 0;
+    background: var(--surface);
+    color: var(--text);
+    transition: transform 0.25s var(--ease);
+    animation: peek-in 0.34s var(--ease) both;
+}
+
+@keyframes peek-in {
+    from { transform: translateY(60%); }
+}
+
+.peek-art {
+    height: 210px;
+    background: var(--surface2) center 25% / cover;
+    position: relative;
+}
+
+.peek-art::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 70%;
+    background: linear-gradient(to top, var(--surface), transparent);
+}
+
+.peek-art i {
+    position: absolute;
+    top: 10px;
+    left: 50%;
+    width: 40px;
+    height: 5px;
+    margin-left: -20px;
+    border-radius: 3px;
+    background: rgba(255, 255, 255, 0.6);
+}
+
+.peek-body {
+    position: relative;
+    margin-top: -46px;
+    padding: 0 20px calc(18px + env(safe-area-inset-bottom));
+}
+
+.peek-body h2 {
+    font-size: 28px;
+    line-height: 1.1;
+    font-weight: 800;
+    letter-spacing: -0.045em;
+}
+
+.peek-facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+    margin-top: 9px;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text2);
+}
+
+.peek-facts b {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--accent);
+}
+
+.peek-body p {
+    margin: 11px 0 0;
+    font-size: 15px;
+    line-height: 1.5;
+    color: var(--text2);
+    display: -webkit-box;
+    -webkit-line-clamp: 4;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+.peek-actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 16px;
+}
+
+.peek-actions + .peek-actions {
+    margin-top: 8px;
+}
+
+.peek-actions .btn {
+    flex: 1;
+    min-height: 46px;
+    padding: 0 10px;
+    justify-content: center;
+    white-space: nowrap;
+}
+
+.peek-actions .btn-primary {
+    flex: 1.6;
+}
+
+html.android-tv .update-toast {
+    right: 48px;
+}

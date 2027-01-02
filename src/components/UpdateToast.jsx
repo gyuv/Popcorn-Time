@@ -42,7 +42,12 @@ export default function UpdateToast({
   }[phase];
 
   return (
-    <div className="update-toast" role="status" aria-live="polite">
+    <div
+      className="update-toast"
+      role="status"
+      aria-live="polite"
+      data-nav-zone="flow"
+    >
       <strong>
         {phase === "error" ? "Update failed" : `Version ${updateInfo.latest} is ready`}
       </strong>

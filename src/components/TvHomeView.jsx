@@ -1,19 +1,17 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import MediaCard from "./MediaCard";
 import ToolTiles from "./home/ToolTiles";
-import { useTitleLogo } from "../utils/useTitleLogo";
+import TvStage from "./home/TvStage";
+import TvAmbient from "./TvAmbient";
 import {
   PlayIcon,
-  StarIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
   FilterIcon,
   SlidersIcon,
   WifiOffIcon,
   CheckIcon,
   CloseIcon,
 } from "./Icons";
-import { imgUrl, tmdbFetch } from "../utils/api";
+import { tmdbFetch } from "../utils/api";
 import {
   loadUpcomingForShows,
   formatAirCountdown,
@@ -33,6 +31,7 @@ import {
 import {
   ensureInitialFocus,
   getGamepadFocus,
+  setGamepadFocus,
   clearGamepadFocus,
 } from "../utils/gamepadSpatialNav";
 
@@ -66,7 +65,9 @@ export default function TvHomeView({
 }) {
   const [prefs, setPrefs] = useState(loadTvPrefs);
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [heroIdx, setHeroIdx] = useState(0);
+  const rowsRef = useRef(null);
+  const filterRef = useRef(null);
+  const shelfItems = useRef({}); // what each row shows, for the stage
   const [animeItems, setAnimeItems] = useState([]);
   const [favoriteShowsEnriched, setFavoriteShowsEnriched] = useState([]);
   const [upcomingItems, setUpcomingItems] = useState([]);
@@ -196,20 +197,10 @@ export default function TvHomeView({
     return out.filter((x) => x.backdrop_path && !itemRestricted(x));
   }, [effectiveMovies, effectiveTV, itemRestricted]);
 
-  useEffect(() => {
-    if (!active || !prefs.heroAutoCycle || heroSlides.length <= 1) return;
-    const timer = setInterval(() => {
-      setHeroIdx((i) => (i + 1) % heroSlides.length);
-    }, 8000);
-    return () => clearInterval(timer);
-  }, [active, prefs.heroAutoCycle, heroSlides.length]);
-
-  const activeHero =
-    heroSlides[heroIdx % Math.max(1, heroSlides.length)] || effectiveMovies[0];
-  const heroLogo = useTitleLogo(activeHero, apiKey);
+  const hasHero = heroSlides.length > 0;
 
   useEffect(() => {
-    if (loading || offline || !activeHero) return;
+    if (loading || offline || !hasHero) return;
     const t = setTimeout(() => {
       const cur = getGamepadFocus();
       if (!cur || cur.closest(".tv-topbar")) {
@@ -218,7 +209,7 @@ export default function TvHomeView({
       }
     }, 80);
     return () => clearTimeout(t);
-  }, [loading, offline, !!activeHero]);
+  }, [loading, offline, hasHero]);
 
   // Fetch Anime Spotlight shelf
   useEffect(() => {
@@ -335,10 +326,58 @@ export default function TvHomeView({
     itemRestricted,
   });
 
+  // Filters and result grids use the whole screen instead of the stage.
+  const gridMode = isFiltered || filtersOpen;
+  useEffect(() => {
+    if (rowsRef.current) rowsRef.current.scrollTop = 0;
+  }, [
+    gridMode,
+    prefs.category,
+    prefs.genreId,
+    prefs.sortBy,
+    prefs.minRating,
+    langQueryParam,
+  ]);
+  useEffect(() => {
+    if (filtersOpen && filterRef.current)
+      setGamepadFocus(filterRef.current, { scroll: false });
+  }, [filtersOpen]);
+
+  const lookup = (el) => {
+    const key = el.getAttribute?.("data-card-key");
+    if (!key) return null;
+    const shelf = el.closest("[data-shelf-id]")?.getAttribute("data-shelf-id");
+    const items = (shelf && shelfItems.current[shelf]) || discoverItems;
+    const index = Array.prototype.indexOf.call(el.parentNode.children, el);
+    const typed = (i) => `${i.media_type === "tv" ? "tv" : "movie"}_${i.id}`;
+    return items[index] && typed(items[index]) === key
+      ? items[index]
+      : items.find((i) => typed(i) === key) || null;
+  };
+  const progressOf = (item) =>
+    progress[
+      item.media_type !== "tv"
+        ? `movie_${item.id}`
+        : `tv_${item.id}_s${item.season}e${item.episode}`
+    ] || 0;
+  const ambientItems = useMemo(() => {
+    const seen = new Set();
+    return [...heroSlides, ...(pool || [])]
+      .filter(
+        (x) =>
+          x.backdrop_path &&
+          !itemRestricted(x) &&
+          !seen.has(x.id) &&
+          seen.add(x.id),
+      )
+      .slice(0, 20);
+  }, [heroSlides, pool, itemRestricted]);
+
   const isLandscape = prefs.cardStyle === "landscape";
 
   const renderShelf = (key, title, items, forceLandscape = false) => {
     if (!items || items.length === 0) return null;
+    shelfItems.current[key] = items;
     const useLandscape = forceLandscape || isLandscape;
     const isContinueShelf = key === "continue";
     // Same row styles as the website; its other two need a pointer or a page.
@@ -347,28 +386,10 @@ export default function TvHomeView({
         ? rowStyle
         : null;
     const ranked = key === "trendingMovies" && !variant && !langBadgeLabel;
-    const leadItem = isContinueShelf ? items[0] : null;
     return (
       <section key={key} data-shelf-id={key} className="tv-shelf">
         <div className="tv-shelf-header">
-          <div className="tv-shelf-title-row">
-            <h2 className="tv-shelf-title">{title}</h2>
-            {leadItem && (
-              <button
-                className="tv-chip tv-chip--resume"
-                onClick={() => onSelect({ ...leadItem, autoPlay: true })}
-              >
-                <PlayIcon size={13} />
-                <span>
-                  Resume {leadItem.title || leadItem.name}
-                  {leadItem.media_type === "tv" && leadItem.season != null
-                    ? ` · S${leadItem.season}E${leadItem.episode}`
-                    : ""}
-                </span>
-              </button>
-            )}
-          </div>
-          <span className="tv-shelf-count">{items.length} titles</span>
+          <h2 className="tv-shelf-title">{title}</h2>
         </div>
         <div
           className={`tv-shelf-track${variant ? ` shelf-track--${variant}` : ""}${ranked ? " shelf-track--ranked" : ""}`}
@@ -487,133 +508,48 @@ export default function TvHomeView({
         effectiveTopRated,
       ),
   };
+  const resultsTitle =
+    [
+      CATEGORIES.find((c) => c.id === prefs.category && c.id !== "all")?.label,
+      GENRES.find((g) => g.id === prefs.genreId && g.id !== "all")?.label,
+      SORTS.find(
+        (o) => o.id === prefs.sortBy && o.id !== "popularity.desc",
+      )?.label,
+      langBadgeLabel,
+    ]
+      .filter(Boolean)
+      .join(" · ") || "Results";
   const row = (id) => (layout.visible[id] ? rows[id]?.() : null);
   const continueFirst = layout.order[0] === "continue";
 
   return (
-    <div className="tv-home fade-in">
-      {/* ── Cinematic Multi-Slide Spotlight Hero ── */}
-      {activeHero && !isFiltered && (
-        <section className="tv-hero">
-          <div
-            className="tv-hero-bg"
-            style={{
-              backgroundImage: `url(${imgUrl(activeHero.backdrop_path, window.innerWidth > 2000 ? "original" : "w1280")})`,
-            }}
-          />
-          <div className="tv-hero-vignette" />
-          <div className="tv-hero-content">
-            <div className="tv-hero-badges">
-              <span className="tv-hero-pill tv-hero-pill--accent">
-                SPOTLIGHT ·{" "}
-                {activeHero.media_type === "tv" ? "SERIES" : "MOVIE"}
-              </span>
-              {activeHero.vote_average > 0 && (
-                <span className="tv-hero-pill">
-                  <StarIcon size={12} /> {activeHero.vote_average.toFixed(1)}
-                </span>
-              )}
-              {(activeHero.release_date || activeHero.first_air_date) && (
-                <span className="tv-hero-pill">
-                  {(activeHero.release_date || activeHero.first_air_date).slice(
-                    0,
-                    4,
-                  )}
-                </span>
-              )}
-              {activeHero.original_language && (
-                <span className="tv-hero-pill">
-                  {activeHero.original_language.toUpperCase()}
-                </span>
-              )}
-            </div>
+    <div className={`tv-home${gridMode ? " tv-home--grid" : ""}`}>
+      <TvStage
+        slides={heroSlides}
+        lookup={lookup}
+        progressOf={progressOf}
+        isRestricted={itemRestricted}
+        quiet={gridMode}
+        active={active}
+        autoCycle={prefs.heroAutoCycle}
+        apiKey={apiKey}
+        onSelect={onSelect}
+        onFilters={() => setFiltersOpen(true)}
+        filterLabel={langBadgeLabel || "Filters"}
+      />
+      <TvAmbient
+        items={ambientItems}
+        active={active && prefs.ambient}
+        onSelect={onSelect}
+      />
 
-            <h1 className="tv-hero-title">
-              {heroLogo ? (
-                <img
-                  src={imgUrl(heroLogo, "w500")}
-                  alt={activeHero.title || activeHero.name}
-                />
-              ) : (
-                activeHero.title || activeHero.name
-              )}
-            </h1>
-            <p className="tv-hero-overview">{activeHero.overview}</p>
-
-            <div className="tv-hero-actions">
-              <button
-                className="btn btn-primary tv-cta-btn"
-                onClick={() => onSelect({ ...activeHero, autoPlay: true })}
-              >
-                <PlayIcon /> Watch Now
-              </button>
-              <button
-                className="btn btn-secondary tv-cta-btn"
-                onClick={() => onSelect(activeHero)}
-              >
-                More Info
-              </button>
-              {heroSlides.length > 1 && (
-                <div className="tv-hero-pager">
-                  <button
-                    className="tv-pager-btn"
-                    onClick={() =>
-                      setHeroIdx(
-                        (i) => (i - 1 + heroSlides.length) % heroSlides.length,
-                      )
-                    }
-                    aria-label="Previous spotlight"
-                  >
-                    <ChevronLeftIcon size={18} />
-                  </button>
-                  <button
-                    className="tv-pager-btn"
-                    onClick={() =>
-                      setHeroIdx((i) => (i + 1) % heroSlides.length)
-                    }
-                    aria-label="Next spotlight"
-                  >
-                    <ChevronRightIcon size={18} />
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Afterlight-style Spotlight Thumbnail Reel */}
-          {heroSlides.length > 1 && (
-            <div className="tv-hero-reel" aria-label="Spotlight reel">
-              {heroSlides.slice(0, 6).map((slide, idx) => (
-                <button
-                  key={`${slide.media_type}_${slide.id}`}
-                  className={
-                    "tv-reel-thumb" +
-                    (idx === heroIdx % heroSlides.length
-                      ? " tv-reel-thumb--active"
-                      : "")
-                  }
-                  onClick={() => setHeroIdx(idx)}
-                  aria-label={slide.title || slide.name}
-                  title={slide.title || slide.name}
-                >
-                  <img
-                    src={imgUrl(
-                      slide.backdrop_path || slide.poster_path,
-                      "w300",
-                    )}
-                    alt=""
-                  />
-                </button>
-              ))}
-            </div>
-          )}
-        </section>
-      )}
-
+      <div className="tv-rows" ref={rowsRef} data-nav-zone="flow">
       {/* ── Filter bar ── */}
+      {gridMode && (
       <div className="tv-filter-toggle-bar">
         <div className="tv-filter-toggle-left">
           <button
+            ref={filterRef}
             className={`tv-chip${filtersOpen || isFiltered || selectedLangs.length > 0 ? " tv-chip--active" : ""}`}
             onClick={() => setFiltersOpen((v) => !v)}
           >
@@ -662,6 +598,7 @@ export default function TvHomeView({
           <span>Customize UI</span>
         </button>
       </div>
+      )}
 
       {/* ── Smart Filter, Multi-Language & Preferences Panel (expanded on click) ── */}
       {filtersOpen && (
@@ -751,14 +688,7 @@ export default function TvHomeView({
         <section className="tv-shelf">
           <div className="tv-shelf-header">
             <h2 className="tv-shelf-title">
-              Filtered Results
-              {prefs.category !== "all"
-                ? ` · ${CATEGORIES.find((c) => c.id === prefs.category)?.label}`
-                : ""}
-              {prefs.genreId !== "all"
-                ? ` · ${GENRES.find((g) => g.id === prefs.genreId)?.label}`
-                : ""}
-              {langBadgeLabel ? ` · ${langBadgeLabel}` : ""}
+              {resultsTitle}
             </h2>
             {!discoverLoading && (
               <span className="tv-shelf-count">
@@ -838,7 +768,6 @@ export default function TvHomeView({
             onSelect={onSelect}
             onFilter={(patch) => {
               setFilter(patch);
-              document.querySelector(".main")?.scrollTo?.(0, 0);
             }}
             onLibrary={() => onNavigate("history")}
             onPersonalize={onOpenPrefs}
@@ -846,6 +775,7 @@ export default function TvHomeView({
           {layout.order.slice(continueFirst ? 1 : 0).map(row)}
         </div>
       )}
+      </div>
     </div>
   );
 }
