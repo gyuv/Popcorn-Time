@@ -199,6 +199,9 @@ class MainActivity : AppCompatActivity() {
         if (method != "GET" && method != "HEAD") return null
 
         val pathLower = (request.url.path ?: "").lowercase()
+        if (pathLower.endsWith(".mp4") || pathLower.endsWith(".mkv") || pathLower.endsWith(".webm") || pathLower.endsWith(".ts")) {
+            return null
+        }
         val isVidriftHost = host == "embed.vidrift.net" || host.endsWith(".vidrift.net")
         val isJsPath = pathLower.endsWith(".js")
         // Keep embed.vidrift.net HTML/API on WebView's own cookie stack (already TLS-compatible),
