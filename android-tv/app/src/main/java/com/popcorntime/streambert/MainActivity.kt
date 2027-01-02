@@ -1657,30 +1657,34 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         } else {
-            if (!textInputFocused) {
-                if (!mainWebView.hasFocus()) {
-                    mainWebView.requestFocus()
+            if (!mainWebView.hasFocus()) {
+                mainWebView.requestFocus()
+            }
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_UP -> {
+                    if (event.action == KeyEvent.ACTION_DOWN) dispatchUiDirection("up", event.repeatCount > 0)
+                    return true
                 }
-                when (event.keyCode) {
-                    KeyEvent.KEYCODE_DPAD_UP -> {
-                        if (event.action == KeyEvent.ACTION_DOWN) dispatchUiDirection("up", event.repeatCount > 0)
-                        return true
-                    }
-                    KeyEvent.KEYCODE_DPAD_DOWN -> {
-                        if (event.action == KeyEvent.ACTION_DOWN) dispatchUiDirection("down", event.repeatCount > 0)
-                        return true
-                    }
-                    KeyEvent.KEYCODE_DPAD_LEFT -> {
+                KeyEvent.KEYCODE_DPAD_DOWN -> {
+                    if (event.action == KeyEvent.ACTION_DOWN) dispatchUiDirection("down", event.repeatCount > 0)
+                    return true
+                }
+                KeyEvent.KEYCODE_DPAD_LEFT -> {
+                    if (!textInputFocused) {
                         if (event.action == KeyEvent.ACTION_DOWN) dispatchUiDirection("left", event.repeatCount > 0)
                         return true
                     }
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                }
+                KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    if (!textInputFocused) {
                         if (event.action == KeyEvent.ACTION_DOWN) dispatchUiDirection("right", event.repeatCount > 0)
                         return true
                     }
-                    KeyEvent.KEYCODE_DPAD_CENTER,
-                    KeyEvent.KEYCODE_ENTER,
-                    KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                }
+                KeyEvent.KEYCODE_DPAD_CENTER,
+                KeyEvent.KEYCODE_ENTER,
+                KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                    if (!textInputFocused) {
                         if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                             mainWebView.evaluateJavascript("window.__tvOnEnter && window.__tvOnEnter()", null)
                         }
