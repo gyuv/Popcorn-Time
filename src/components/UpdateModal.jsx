@@ -1,4 +1,5 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
+import { useAppUpdate } from "../utils/useAppUpdate";
 import { openExternalUrl, isWebApp } from "../utils/platform";
 
 // ── Image component that proxies through Electron main process ────────────────
@@ -439,74 +440,13 @@ export default function UpdateModal({
 }) {
   const { latest, current, url, changelog, assets, sourceLabel } = updateInfo;
 
-  const [phase, setPhase] = useState("idle"); // idle | downloading | installing | done | error
-  const [format, setFormat] = useState(null); // "appimage" | "deb" | "exe" | "dmg" | null
-  const [progress, setProgress] = useState(0);
-  const [progressLabel, setProgressLabel] = useState("");
-  const [errorMsg, setErrorMsg] = useState("");
-  const cancelRef = useRef(false);
-
-  // Detect install format on mount
-  useEffect(() => {
-    if (!window.electron?.detectUpdateFormat) return;
-    let mounted = true;
-    window.electron.detectUpdateFormat().then((fmt) => {
-      if (mounted) setFormat(fmt);
-    });
-    return () => {
-      mounted = false;
-    };
-  }, []);
-
-  // Listen for download progress from main process
-  useEffect(() => {
-    if (!window.electron?.onUpdateProgress) return;
-    const handler = window.electron.onUpdateProgress((data) => {
-      setProgress(data.percent ?? 0);
-      setProgressLabel(data.label ?? "");
-    });
-    return () => window.electron.offUpdateProgress(handler);
-  }, []);
-
+  const update = useAppUpdate(updateInfo);
+  const { phase, progress, format, error: errorMsg, busy } = update;
   const webApp = isWebApp();
-  const assetUrl =
-    format && (assets?.[format] || (format.startsWith("apk") ? assets?.apk : null));
-  const canInstall =
-    format && assetUrl && activeDownloads === 0 && phase === "idle";
-
-  const handleInstall = async () => {
-    if (!canInstall) return;
-    cancelRef.current = false;
-    setPhase("downloading");
-    setProgress(0);
-    setProgressLabel("Preparing…");
-
-    try {
-      const result = await window.electron.downloadAndInstallUpdate({
-        url: assetUrl,
-        format,
-      });
-      if (cancelRef.current) return;
-      if (!result.ok) throw new Error(result.error || "Update failed");
-      if (format === "dmg" || format.startsWith("apk")) {
-        setPhase("done");
-        setProgressLabel("Installer opened");
-      } else {
-        setPhase("installing");
-        setProgressLabel("Launching installer…");
-      }
-    } catch (e) {
-      if (cancelRef.current) return;
-      setPhase("error");
-      setErrorMsg(e.message || "Update failed");
-    }
-  };
+  const canInstall = update.canInstall && activeDownloads === 0 && !busy;
 
   const handleCancel = () => {
-    if (phase === "downloading") {
-      cancelRef.current = true;
-      window.electron?.cancelUpdate?.();
-    }
+    if (phase === "downloading") update.cancel();
     onClose();
   };
 
@@ -521,8 +461,6 @@ export default function UpdateModal({
       apk_mobile: "Android Mobile APK",
       apk_tv: "Android TV APK",
     }[format] || "installer";
-
-  const busy = phase === "downloading" || phase === "installing";
 
   return (
     <div
@@ -728,7 +666,7 @@ export default function UpdateModal({
           )}
 
           {/* No format / no APK asset / Web App notice */}
-          {(!format || (format.startsWith("apk") && !assetUrl)) &&
+          {(!format || (format.startsWith("apk") && !update.canInstall)) &&
             phase === "idle" && (
               <div
                 style={{ fontSize: 12, color: "var(--text3)", marginBottom: 12 }}
@@ -749,37 +687,10 @@ export default function UpdateModal({
                     </a>
                     .
                   </>
-                ) : format?.startsWith("apk") ? (
-                  <>
-                    Release v{latest} on {sourceLabel || "GitHub"} does not
-                    include a matching {formatLabel} asset yet. You can review
-                    the changelog above or check the{" "}
-                    <a
-                      href={url}
-                      onClick={(e) => {
-                        e.preventDefault();
-                        openExternalUrl(url);
-                      }}
-                      style={{ color: "var(--red)", cursor: "pointer" }}
-                    >
-                      {sourceLabel || "GitHub"} releases page
-                    </a>
-                    .
-                  </>
                 ) : (
                   <>
-                    Could not detect install format. Use the{" "}
-                    <a
-                      href={url}
-                      onClick={(e) => {
-                        e.preventDefault();
-                        openExternalUrl(url);
-                      }}
-                      style={{ color: "var(--red)", cursor: "pointer" }}
-                    >
-                      {sourceLabel || "GitHub"} releases page
-                    </a>{" "}
-                    to download manually.
+                    Version {latest} has no download for this device yet. Please
+                    check again later.
                   </>
                 )}
               </div>
@@ -798,10 +709,9 @@ export default function UpdateModal({
                 }}
               >
                 <span>
-                  {progressLabel ||
-                    (phase === "downloading"
-                      ? "Downloading update…"
-                      : "Installing…")}
+                  {phase === "downloading"
+                    ? "Downloading update"
+                    : "Installing. The app will restart."}
                 </span>
                 {phase === "downloading" && (
                   <span>{Math.round(progress)}%</span>
@@ -837,30 +747,16 @@ export default function UpdateModal({
             <div
               style={{ fontSize: 13, color: "var(--red)", marginBottom: 12 }}
             >
-              ✕ {errorMsg}
-              <span style={{ marginLeft: 10 }}>
-                <a
-                  href={url}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    openExternalUrl(url);
-                  }}
-                  style={{
-                    color: "var(--red)",
-                    textDecoration: "underline",
-                    cursor: "pointer",
-                  }}
-                >
-                  Download manually ↗
-                </a>
-              </span>
+              {errorMsg}
             </div>
           )}
 
           {/* Done */}
-          {phase === "done" && (
+          {(phase === "opened" || phase === "permission") && (
             <div style={{ fontSize: 13, color: "#48c774", marginBottom: 12 }}>
-              ✓ Update downloaded, installer is running
+              {phase === "permission"
+                ? "Allow Popcorn-Time to install updates, then come back. It continues by itself."
+                : "Downloaded. Finish in the installer that just opened."}
             </div>
           )}
 
@@ -869,64 +765,24 @@ export default function UpdateModal({
             <button className="btn btn-ghost" onClick={handleCancel}>
               {phase === "downloading" ? "Cancel" : "Close"}
             </button>
-            {phase === "idle" && (
-              <>
-                <a
-                  href={url}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    openExternalUrl(url);
-                  }}
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    padding: "9px 18px",
-                    background: "var(--surface2)",
-                    border: "1px solid var(--border)",
-                    borderRadius: 8,
-                    fontSize: 14,
-                    fontWeight: 600,
-                    color: "var(--text)",
-                    textDecoration: "none",
-                    cursor: "pointer",
-                  }}
+            {webApp ? (
+              <button
+                className="btn btn-primary"
+                onClick={() => window.location.reload()}
+              >
+                Refresh App
+              </button>
+            ) : (
+              !busy &&
+              phase !== "opened" && (
+                <button
+                  className="btn btn-primary"
+                  disabled={!canInstall}
+                  onClick={update.install}
                 >
-                  {sourceLabel || "GitHub"} ↗
-                </a>
-                {webApp ? (
-                  <button
-                    className="btn"
-                    onClick={() => window.location.reload()}
-                    style={{
-                      background: "var(--red)",
-                      color: "#fff",
-                      border: "none",
-                      fontWeight: 600,
-                      cursor: "pointer",
-                    }}
-                  >
-                    Refresh App
-                  </button>
-                ) : (
-                  <button
-                    className="btn"
-                    disabled={!canInstall}
-                    onClick={handleInstall}
-                    style={{
-                      background: canInstall
-                        ? "var(--red)"
-                        : "rgba(229,9,20,0.3)",
-                      color: "#fff",
-                      border: "none",
-                      fontWeight: 600,
-                      opacity: canInstall ? 1 : 0.6,
-                      cursor: canInstall ? "pointer" : "not-allowed",
-                    }}
-                  >
-                    Install Update
-                  </button>
-                )}
-              </>
+                  {phase === "idle" ? "Update now" : "Try again"}
+                </button>
+              )
             )}
           </div>
         </div>

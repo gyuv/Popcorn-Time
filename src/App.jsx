@@ -34,6 +34,7 @@ import { SavedContext } from "./utils/savedContext";
 import SearchModal from "./components/SearchModal";
 import SetupScreen from "./components/SetupScreen";
 import CloseConfirmModal from "./components/CloseConfirmModal";
+import UpdateToast from "./components/UpdateToast";
 import UpdateModal from "./components/UpdateModal";
 import TvPreferencesModal from "./components/TvPreferencesModal";
 import IosWebAppModal from "./components/IosWebAppModal";
@@ -46,7 +47,7 @@ import {
   setGamepadFocus,
 } from "./utils/gamepadSpatialNav";
 import { useGamepadNav } from "./utils/useGamepadNav";
-import { isAndroidTv, isAndroidMobile } from "./utils/platform";
+import { isAndroidApp, isAndroidTv, isAndroidMobile, isWebApp } from "./utils/platform";
 
 // Lazy-loaded pages: each chunk is only downloaded when the user first visits
 const HomePage = lazy(() => import("./pages/HomePage"));
@@ -165,6 +166,7 @@ export default function App() {
   const [watched, setWatched] = useState(() => storage.get("watched") || {});
   const [toast, setToast] = useState(null);
   const [updateBanner, setUpdateBanner] = useState(null);
+  const [updateHidden, setUpdateHidden] = useState(false);
   const [showUpdateModal, setShowUpdateModal] = useState(false);
 
   useEffect(() => {
@@ -238,11 +240,17 @@ export default function App() {
   useEffect(() => {
     const autoCheck = storage.get(STORAGE_KEYS.AUTO_CHECK_UPDATES);
     if (autoCheck === false || autoCheck === 0) return;
+    if (isWebApp()) return; // the website is always the latest version
     const source =
       storage.get(STORAGE_KEYS.UPDATE_SOURCE) || DEFAULT_UPDATE_SOURCE;
     checkForUpdatesWithFallback(source)
       .then((r) => {
-        if (r.hasUpdate) setUpdateBanner(r);
+        if (!r.hasUpdate) return;
+        const snoozed = storage.get("updateSnoozed");
+        setUpdateHidden(
+          snoozed?.version === r.latest && Date.now() < snoozed.until,
+        );
+        setUpdateBanner(r);
       })
       .catch(() => {}); // silently ignore network errors on startup
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1261,6 +1269,9 @@ export default function App() {
       {hasCustomTitlebar && <WindowTitlebar />}
       <div>
         <AppNav
+          onUpdate={
+            updateBanner && updateHidden ? () => setUpdateHidden(false) : null
+          }
           isMac={platform === "darwin"}
           page={page}
           onNavigate={navigate}
@@ -1459,58 +1470,21 @@ export default function App() {
         {showIosGuide && (
           <IosWebAppModal onClose={() => setShowIosGuide(false)} />
         )}
-        {updateBanner && (
-          <div
-            style={{
-              position: "fixed",
-              top: hasCustomTitlebar ? 32 : 0,
-              left: 0,
-              right: 0,
-              zIndex: 9999,
-              background: "var(--accent)",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 16,
-              padding: "10px 24px",
-              boxShadow: "0 2px 16px rgba(0,0,0,0.4)",
-              fontSize: 14,
-              fontWeight: 500,
-              color: "var(--on-accent)",
+        {updateBanner && !updateHidden && !showUpdateModal && (
+          <UpdateToast
+            updateInfo={updateBanner}
+            activeDownloads={activeDownloadCount}
+            // The native player would cover the card on a title's page.
+            hidden={isAndroidApp() && (page === "movie" || page === "tv")}
+            onWhatsNew={() => setShowUpdateModal(true)}
+            onLater={() => {
+              setUpdateHidden(true);
+              storage.set("updateSnoozed", {
+                version: updateBanner.latest,
+                until: Date.now() + 24 * 60 * 60 * 1000,
+              });
             }}
-          >
-            <span>Popcorn-Time v{updateBanner.latest} is available!</span>
-            <button
-              onClick={() => setShowUpdateModal(true)}
-              style={{
-                color: "inherit",
-                fontWeight: 700,
-                background: "rgba(0,0,0,0.12)",
-                border: "1px solid rgba(0,0,0,0.3)",
-                borderRadius: 6,
-                padding: "4px 12px",
-                fontSize: 13,
-                cursor: "pointer",
-              }}
-            >
-              Install Update
-            </button>
-            <button
-              onClick={() => setUpdateBanner(null)}
-              style={{
-                background: "transparent",
-                border: "none",
-                color: "inherit",
-                cursor: "pointer",
-                fontSize: 18,
-                lineHeight: 1,
-                padding: "0 4px",
-              }}
-              aria-label="Dismiss"
-            >
-              ×
-            </button>
-          </div>
+          />
         )}
         {showUpdateModal && updateBanner && (
           <UpdateModal

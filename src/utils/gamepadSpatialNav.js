@@ -176,6 +176,12 @@ export function confirmGamepadFocus() {
 }
 
 export function dismissActiveOverlay() {
+  // Not a modal, but Back should put it away while it has the focus.
+  const toast = getGamepadFocus()?.closest(".update-toast");
+  if (toast) {
+    (toast.querySelector("[data-gamepad-close]") || toast.querySelector("button"))?.click();
+    return true;
+  }
   const root = getScopeRoot();
   if (root === document) return false;
   const closeBtn = root.querySelector(

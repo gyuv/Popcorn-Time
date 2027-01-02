@@ -74,6 +74,7 @@ function HeaderNav({
   onBack,
   onShowShortcuts,
   onOpenIosGuide,
+  onUpdate,
   isMac,
 }) {
   const desktop = isElectronDesktop();
@@ -160,6 +161,11 @@ function HeaderNav({
         </nav>
 
         <div className="app-actions">
+          {onUpdate && (
+            <button className="app-update" onClick={onUpdate}>
+              Update
+            </button>
+          )}
           <IconBtn onClick={onSearch} label="Search" hint="/">
             <SearchIcon size={20} />
           </IconBtn>
@@ -362,6 +368,7 @@ function TvTopBar({
   canGoBack,
   onBack,
   onOpenPrefs,
+  onUpdate,
 }) {
   const { category, browse } = useBrowse(page, onNavigate);
   const [clock, setClock] = useState(() =>
@@ -427,6 +434,11 @@ function TvTopBar({
       </nav>
 
       <div className="tv-topbar-right">
+        {onUpdate && (
+          <button className="tv-nav-pill app-update" onClick={onUpdate}>
+            Update
+          </button>
+        )}
         <button
           className="tv-nav-pill"
           onClick={onOpenPrefs}
