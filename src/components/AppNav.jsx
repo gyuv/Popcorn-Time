@@ -1,7 +1,12 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { imgUrl } from "../utils/api";
 import { useSeasonalEvent } from "../components/seasonalEvents.jsx";
-import { isAndroidTv, isElectronDesktop, isWebApp } from "../utils/platform";
+import {
+  isAndroidTv,
+  isElectronDesktop,
+  isIosStandalone,
+  isWebApp,
+} from "../utils/platform";
 import { loadTvPrefs } from "../utils/tvPrefs";
 import { EMPTY_FILTERS, setBrowseFilters } from "../utils/browse";
 import {
@@ -176,7 +181,7 @@ function HeaderNav({
               />
             )}
           </div>
-          {isWebApp() && onOpenIosGuide && (
+          {isWebApp() && !isIosStandalone() && onOpenIosGuide && (
             <IconBtn
               onClick={onOpenIosGuide}
               label="Install on iPhone or iPad"

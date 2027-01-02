@@ -45,7 +45,13 @@ function useTitleLogo(slide, apiKey) {
   return key ? logos[key] : null;
 }
 
-export default function HomeHero({ slides, active, autoCycle, apiKey, onSelect }) {
+export default function HomeHero({
+  slides,
+  active,
+  autoCycle,
+  apiKey,
+  onSelect,
+}) {
   const saved = useContext(SavedContext);
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
@@ -119,13 +125,16 @@ export default function HomeHero({ slides, active, autoCycle, apiKey, onSelect }
       <div
         className="hero-ambient"
         aria-hidden="true"
-        style={{ backgroundImage: `url(${imgUrl(slide.backdrop_path, "w300")})` }}
+        style={{
+          backgroundImage: `url(${imgUrl(slide.backdrop_path, "w300")})`,
+        }}
       />
 
       <div className="hero-body">
         <div className="hero-copy" key={slideKey(slide)}>
           <span className="hero-tag">
-            #{current + 1} trending {slide.media_type === "tv" ? "series" : "movie"}
+            #{current + 1} trending{" "}
+            {slide.media_type === "tv" ? "series" : "movie"}
           </span>
           <h1 className={`hero-name${logo ? " hero-name--logo" : ""}`}>
             {logo ? <img src={imgUrl(logo, "w500")} alt={title} /> : title}
@@ -152,7 +161,10 @@ export default function HomeHero({ slides, active, autoCycle, apiKey, onSelect }
             >
               Watch now <ArrowUpRightIcon size={17} />
             </button>
-            <button className="btn btn-secondary" onClick={() => onSelect(slide)}>
+            <button
+              className="btn btn-secondary"
+              onClick={() => onSelect(slide)}
+            >
               <InfoIcon size={18} /> Details
             </button>
             {saved && (

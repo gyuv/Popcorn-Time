@@ -532,21 +532,6 @@ export const AFTERLIGHT_SERVERS = [
   },
 ];
 
-export const getNextAfterlightServer = (currentSubId, tried = null) => {
-  const startIdx = Math.max(
-    0,
-    AFTERLIGHT_SERVERS.findIndex((s) => s.id === currentSubId),
-  );
-  for (let offset = 1; offset <= AFTERLIGHT_SERVERS.length; offset++) {
-    const cand =
-      AFTERLIGHT_SERVERS[(startIdx + offset) % AFTERLIGHT_SERVERS.length];
-    if (cand.id === currentSubId) continue;
-    if (tried && tried.has(cand.id)) continue;
-    return cand.id;
-  }
-  return null;
-};
-
 export const getSourceUrl = (
   sourceId,
   type,
@@ -762,35 +747,14 @@ export const getAnimeSourceUrl = (
 
 // Return the next non-async source after `currentId` in PLAYER_SOURCES order
 export const getNextNonAsyncSource = (currentId) => {
-  const nonAsync = PLAYER_SOURCES.filter((s) => !s.async);
+  // Adult-only sources are never chosen automatically.
+  const nonAsync = PLAYER_SOURCES.filter((s) => !s.async && !s.isKpmSource);
   if (nonAsync.length === 0) return null;
   const idx = nonAsync.findIndex((s) => s.id === currentId);
   // If currentId is itself non-async, return the next one (wrap around).
   // If currentId is async (e.g. HiAnime), just return the first non-async.
   if (idx < 0) return nonAsync[0].id;
   return nonAsync[(idx + 1) % nonAsync.length].id;
-};
-
-// Return the next untried, compatible non-async source for automatic failover
-export const getNextCompatibleSource = (
-  currentId,
-  { isMovie = true, tried = null } = {},
-) => {
-  const candidates = PLAYER_SOURCES.filter(
-    (s) => !s.async && (isMovie || !s.movieOnly),
-  );
-  if (candidates.length === 0) return null;
-  const startIdx = Math.max(
-    0,
-    candidates.findIndex((s) => s.id === currentId),
-  );
-  for (let offset = 1; offset <= candidates.length; offset++) {
-    const cand = candidates[(startIdx + offset) % candidates.length];
-    if (cand.id === currentId) continue;
-    if (tried && tried.has(cand.id)) continue;
-    return cand.id;
-  }
-  return null;
 };
 
 // ── AniList API (anime metadata) ──────────────────────────────────────────────

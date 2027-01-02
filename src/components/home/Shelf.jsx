@@ -2,7 +2,14 @@ import { useRef, useState, useEffect, useCallback } from "react";
 import { ChevronLeftIcon, ChevronRightIcon } from "../Icons";
 
 /** Horizontally scrolling row of cards with paging arrows on pointer devices. */
-export default function Shelf({ id, title, children, ranked = false, wide = false }) {
+export default function Shelf({
+  id,
+  title,
+  children,
+  ranked = false,
+  wide = false,
+  variant = null, // "spotlight" | "mosaic" | "filmstrip"
+}) {
   const trackRef = useRef(null);
   const [edges, setEdges] = useState({ start: true, end: true });
 
@@ -53,7 +60,7 @@ export default function Shelf({ id, title, children, ranked = false, wide = fals
       <div
         ref={trackRef}
         onScroll={update}
-        className={`shelf-track${ranked ? " shelf-track--ranked" : ""}${wide ? " shelf-track--wide" : ""}`}
+        className={`shelf-track${ranked ? " shelf-track--ranked" : ""}${wide ? " shelf-track--wide" : ""}${variant ? ` shelf-track--${variant}` : ""}`}
       >
         {children}
       </div>

@@ -225,6 +225,16 @@ const WebEmbedIframe = forwardRef(function WebEmbedIframe(
       getWebContentsId() {
         return null;
       },
+      /** True when `win` is this player or one of the frames nested in it. */
+      ownsWindow(win) {
+        const root = iframeRef.current?.contentWindow;
+        for (let w = win, depth = 0; root && w && depth < 6; depth++) {
+          if (w === root) return true;
+          if (w === w.parent) return false;
+          w = w.parent;
+        }
+        return false;
+      },
     };
     Object.defineProperty(handle, "src", {
       get() {

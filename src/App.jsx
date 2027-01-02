@@ -10,11 +10,12 @@ import {
 import ErrorBoundary from "./components/ErrorBoundary";
 import KeyboardShortcutsModal from "./components/KeyboardShortcutsModal";
 import WindowTitlebar from "./components/WindowTitlebar";
-import { storage, secureStorage, STORAGE_KEYS } from "./utils/storage";
+import { rememberApiKey, storage, secureStorage, STORAGE_KEYS } from "./utils/storage";
 import {
   applyAccentColor,
   applyTheme,
   applyThumbnailScale,
+  applyFontSize,
   ACCENT_PRESETS,
 } from "./utils/appearance";
 import { collectBackupData } from "./utils/backup";
@@ -64,6 +65,7 @@ import {
 export default function App() {
   // apiKey loaded async from secure storage (OS keychain)
   const [apiKey, setApiKey] = useState(null);
+  rememberApiKey(apiKey); // before children mount and read it
   const [apiKeyLoaded, setApiKeyLoaded] = useState(false);
   const [skipped, setSkipped] = useState(false);
   const [apiKeyStatus, setApiKeyStatus] = useState("checking"); // 'checking' | 'ok' | 'invalid_token' | 'unreachable'
@@ -731,10 +733,7 @@ export default function App() {
     const customVars = storage.get(STORAGE_KEYS.CUSTOM_THEME_VARS) || null;
     applyTheme(theme, customVars);
     // Font size
-    const font = storage.get(STORAGE_KEYS.FONT_SIZE) || "normal";
-    const zoomMap = { sm: 0.85, normal: 1, lg: 1.15 };
-    const factor = zoomMap[font] ?? 1;
-    if (window.electron?.setZoomFactor) window.electron.setZoomFactor(factor);
+    applyFontSize(storage.get(STORAGE_KEYS.FONT_SIZE) || "normal");
     // Compact mode
     const compact = !!storage.get(STORAGE_KEYS.COMPACT_MODE);
     document.body.classList.toggle("compact-mode", compact);
@@ -1340,6 +1339,7 @@ export default function App() {
             </div>
             {page === "movie" && selected && (
               <MoviePage
+                onToast={showToast}
                 item={selected}
                 apiKey={apiKey}
                 playerSettings={playerSettings}

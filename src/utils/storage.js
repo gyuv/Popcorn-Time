@@ -109,7 +109,14 @@ export const STORAGE_KEYS = {
   GAMEPAD_ENABLED: "gamepadEnabled",
 };
 
-export const getApiKey = () => storage.get(STORAGE_KEYS.API_KEY);
+// The TMDB key lives in secure storage, which is asynchronous. App hands it over
+// once loaded so that code outside React props can read it synchronously.
+let _runtimeApiKey = null;
+export const rememberApiKey = (key) => {
+  _runtimeApiKey = key || null;
+};
+export const getApiKey = () =>
+  _runtimeApiKey || storage.get(STORAGE_KEYS.API_KEY);
 
 // ── Source failover cache ────────────────────────────────────────────────────
 // HiAnime doesn't always have every episode; rather than nag the user every

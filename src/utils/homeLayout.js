@@ -51,9 +51,20 @@ export function saveHomeLayout(order, visible) {
   storage.set("homeRowVisible", visible);
 }
 
-/** "shelf" (default) | "carousel" | "list" */
+/** How Home rows are drawn. */
+export const ROW_STYLES = [
+  { id: "shelf", label: "Shelves", desc: "Side-scrolling posters" },
+  { id: "spotlight", label: "Spotlight", desc: "One big scene, then posters" },
+  { id: "mosaic", label: "Mosaic", desc: "Scenes in mixed sizes" },
+  { id: "filmstrip", label: "Film strip", desc: "Frames on a reel of film" },
+  { id: "carousel", label: "3D carousel", desc: "One poster in focus" },
+  { id: "list", label: "Grid", desc: "Everything at once" },
+];
+
+/** One of ROW_STYLES, "shelf" by default. */
 export function loadHomeViewMode() {
-  return storage.get("homeViewMode") || "shelf";
+  const saved = storage.get("homeViewMode");
+  return ROW_STYLES.some((s) => s.id === saved) ? saved : "shelf";
 }
 
 export function saveHomeViewMode(mode) {

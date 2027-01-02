@@ -5,6 +5,7 @@ import {
   getAgeLimitSetting,
   getRatingCountry,
 } from "./ageRating";
+import { SETTINGS_SAVED_EVENT } from "./useAutoSave";
 import { storage, getApiKey } from "./storage";
 
 const CACHE_KEY = "ratingsCache";
@@ -43,10 +44,19 @@ function evictStale(cache) {
  */
 export function useRatings(items) {
   const [ratingsMap, setRatingsMap] = useState({});
-  // Read stable settings once — these only change when user visits Settings,
-  // which unmounts/remounts affected pages anyway, so useState(init) is correct.
-  const [ageLimitSetting] = useState(() => getAgeLimitSetting(storage));
-  const [ratingCountry] = useState(() => getRatingCountry(storage));
+  const [ageLimitSetting, setAgeLimit] = useState(() =>
+    getAgeLimitSetting(storage),
+  );
+  const [ratingCountry, setCountry] = useState(() => getRatingCountry(storage));
+  // Home stays mounted behind Settings, so changes there must be picked up live.
+  useEffect(() => {
+    const onSaved = () => {
+      setAgeLimit(getAgeLimitSetting(storage));
+      setCountry(getRatingCountry(storage));
+    };
+    window.addEventListener(SETTINGS_SAVED_EVENT, onSaved);
+    return () => window.removeEventListener(SETTINGS_SAVED_EVENT, onSaved);
+  }, []);
   const [apiKey] = useState(() => getApiKey());
 
   const itemsKey = useMemo(() => {
@@ -127,6 +137,8 @@ export function useRatings(items) {
 }
 
 export function getRatingForItem(item, ratingsMap) {
+  // Adult catalogues have no TMDB rating, so the age limit must not miss them.
+  if (item.isFreudx || item.isKpm) return { cert: "18+", minAge: 18 };
   const type = item.media_type === "tv" ? "tv" : "movie";
   return ratingsMap[`${type}_${item.id}`] || { cert: null, minAge: null };
 }
