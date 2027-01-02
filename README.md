@@ -36,7 +36,7 @@ All platform installers and APKs are built automatically via [GitHub Actions](.g
 | **Android Mobile** | `popcorn-time-mobile.apk` | **[Download Mobile APK](https://github.com/gyuv/Popcorn-Time/releases/latest/download/popcorn-time-mobile.apk)** |
 | **macOS (Apple Silicon & Intel)** | Universal `.dmg` | **[Download from Releases](https://github.com/gyuv/Popcorn-Time/releases/latest)** |
 | **Windows** | NSIS Setup `.exe` | **[Download from Releases](https://github.com/gyuv/Popcorn-Time/releases/latest)** |
-| **Linux** | `.AppImage` · `.deb` · `.rpm` · `.pacman` | **[Download from Releases](https://github.com/gyuv/Popcorn-Time/releases/latest)** |
+| **Linux** | Last built for v2.8.0 | **[Download v2.8.0](https://github.com/gyuv/Popcorn-Time/releases/tag/v2.8.0)**, or [build from source](#-build-from-source) |
 
 > **Tip:** Looking for older builds or checksums? Browse every release asset directly on the **[Releases page](https://github.com/gyuv/Popcorn-Time/releases)**.
 

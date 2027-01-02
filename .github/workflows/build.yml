@@ -237,42 +237,9 @@ jobs:
           name: popcorn-time-mac-universal
           path: 'dist/*.dmg'
 
-  linux:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cache/electron
-            ~/.cache/electron-builder
-          key: linux-electron-${{ hashFiles('package-lock.json') }}
-      - name: Install Linux packaging tools
-        run: sudo apt-get update && sudo apt-get install -y rpm xz-utils libarchive-tools zstd desktop-file-utils
-      - run: npm ci
-      - name: Build Linux packages
-        run: |
-          npx cross-env ELECTRON_DIST=1 vite build
-          npx electron-builder --linux AppImage deb --publish never
-          npx electron-builder --linux rpm --publish never || echo "Warning: rpm build failed"
-          npx electron-builder --linux pacman --publish never || echo "Warning: pacman build failed"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: popcorn-time-linux
-          path: |
-            dist/*.AppImage
-            dist/*.deb
-            dist/*.rpm
-            dist/*.pacman
-          if-no-files-found: warn
-
   release:
     if: needs.version.outputs.tag != ''
-    needs: [version, web, android-tv, android-mobile, ios, windows, mac, linux]
+    needs: [version, web, android-tv, android-mobile, ios, windows, mac]
     runs-on: ubuntu-latest
     steps:
       - id: check
