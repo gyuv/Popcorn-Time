@@ -16,6 +16,29 @@ env:
   ANDROID_CERT_SHA256: a3e774f86317c92442bd51c884a74fe356a093cf3543d8ba0c381d5eff295756
 
 jobs:
+  # A version in package.json without a matching tag is a new release: once every
+  # app has built, the release job publishes it. Pushing a v* tag works as well.
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            TAG="$GITHUB_REF_NAME"
+          elif [ "$GITHUB_REF" = "refs/heads/main" ] && [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            TAG="v$(jq -r .version package.json)"
+            # Lists tags starting with TAG, so compare for an exact match.
+            EXISTING=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" --jq '.[].ref')
+            if grep -qx "refs/tags/$TAG" <<< "$EXISTING"; then TAG=""; fi
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Release: ${TAG:-none}"
+
   web:
     runs-on: ubuntu-latest
     steps:
@@ -42,6 +65,7 @@ jobs:
         uses: actions/deploy-pages@v4
 
   android-tv:
+    needs: version
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -58,11 +82,12 @@ jobs:
       - name: Load signing key
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          RELEASE_TAG: ${{ needs.version.outputs.tag }}
         run: |
           if [ -n "$KEYSTORE_BASE64" ]; then
             printf %s "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.p12"
             echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/release.p12" >> "$GITHUB_ENV"
-          elif [ "$GITHUB_REF_TYPE" = "tag" ]; then
+          elif [ -n "$RELEASE_TAG" ]; then
             echo "::error::ANDROID_KEYSTORE_BASE64 is not set. Releasing without it would break app updates."
             exit 1
           else
@@ -85,6 +110,7 @@ jobs:
           path: popcorn-time-tv.apk
 
   android-mobile:
+    needs: version
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -101,11 +127,12 @@ jobs:
       - name: Load signing key
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          RELEASE_TAG: ${{ needs.version.outputs.tag }}
         run: |
           if [ -n "$KEYSTORE_BASE64" ]; then
             printf %s "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.p12"
             echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/release.p12" >> "$GITHUB_ENV"
-          elif [ "$GITHUB_REF_TYPE" = "tag" ]; then
+          elif [ -n "$RELEASE_TAG" ]; then
             echo "::error::ANDROID_KEYSTORE_BASE64 is not set. Releasing without it would break app updates."
             exit 1
           else
@@ -244,18 +271,35 @@ jobs:
           if-no-files-found: warn
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [android-tv, android-mobile, ios, windows, mac, linux]
+    if: needs.version.outputs.tag != ''
+    needs: [version, web, android-tv, android-mobile, ios, windows, mac, linux]
     runs-on: ubuntu-latest
     steps:
+      - id: check
+        # Another run may have published this version while the apps were building.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          EXISTING=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" --jq '.[].ref')
+          if [ "$GITHUB_REF_TYPE" != "tag" ] && grep -qx "refs/tags/$TAG" <<< "$EXISTING"; then
+            echo "$TAG is already published"
+          else
+            echo "publish=yes" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/download-artifact@v4
+        if: steps.check.outputs.publish == 'yes'
         with:
           path: out
           pattern: popcorn-time-*
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
+        if: steps.check.outputs.publish == 'yes'
         with:
-          name: Popcorn-Time ${{ github.ref_name }}
+          tag_name: ${{ needs.version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: Popcorn-Time ${{ needs.version.outputs.tag }}
           generate_release_notes: true
           make_latest: true
+          fail_on_unmatched_files: true
           files: 'out/*'
