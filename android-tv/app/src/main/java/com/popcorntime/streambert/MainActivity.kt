@@ -297,6 +297,7 @@ class MainActivity : AppCompatActivity() {
 
     private val streamingProviders = listOf(
         "afterlight" to "Afterlight (Auto Failover)",
+        "kpm" to "KPM (CC Consolidated)",
         "vidrift" to "Vidrift (Multi Lang, Anime)",
         "vidsrc" to "VidSrc",
         "vidfast" to "Vidfast",

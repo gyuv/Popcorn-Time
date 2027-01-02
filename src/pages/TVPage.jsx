@@ -1413,6 +1413,7 @@ export default function TVPage({
       clearFailoverSource(
         `tv_${item.id}_s${selectedEp?.season_number}_e${selectedEp?.episode_number}_${dubMode}`,
       );
+      if (sourceIsMovieOnly(nextId)) return; // TV menu lists movie servers too
       finder.pick(nextId === "afterlight" ? `afterlight:${afterlightServer}` : nextId);
     });
     const wv = webviewRef.current;

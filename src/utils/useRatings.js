@@ -137,6 +137,8 @@ export function useRatings(items) {
 }
 
 export function getRatingForItem(item, ratingsMap) {
+  // Adult catalogues have no TMDB rating, so the age limit must not miss them.
+  if (item.isFreudx || item.isKpm) return { cert: "18+", minAge: 18 };
   const type = item.media_type === "tv" ? "tv" : "movie";
   return ratingsMap[`${type}_${item.id}`] || { cert: null, minAge: null };
 }

@@ -1339,6 +1339,7 @@ export default function App() {
             </div>
             {page === "movie" && selected && (
               <MoviePage
+                onToast={showToast}
                 item={selected}
                 apiKey={apiKey}
                 playerSettings={playerSettings}

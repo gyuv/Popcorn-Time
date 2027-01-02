@@ -23,7 +23,10 @@ const REGIONAL = {
   "afterlight:anicloud": "fr",
 };
 
-const SERVERS = PLAYER_SOURCES.filter((s) => !s.async).flatMap((s) =>
+// Adult-only sources are left out: they may only be opened by hand.
+const SERVERS = PLAYER_SOURCES.filter(
+  (s) => !s.async && !s.isKpmSource,
+).flatMap((s) =>
   s.id === "afterlight"
     ? AFTERLIGHT_SERVERS.map((a) => ({
         key: `afterlight:${a.id}`,
