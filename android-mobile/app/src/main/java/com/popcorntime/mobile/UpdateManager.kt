@@ -31,6 +31,11 @@ object UpdateManager {
 
     private val cancelled = AtomicBoolean(false)
 
+    /** Android 8+ asks once per app before it may install anything. */
+    fun canInstall(context: Context): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
+            context.packageManager.canRequestPackageInstalls()
+
     fun cancel() {
         cancelled.set(true)
     }
@@ -44,19 +49,24 @@ object UpdateManager {
         if (!downloadUrl.startsWith(ALLOWED_PREFIX)) {
             return JSONObject().put("ok", false).put("error", "Unauthorized update source").toString()
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
-            try {
-                val permIntent = Intent(
-                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                    Uri.parse("package:${context.packageName}")
-                ).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (!canInstall(context)) {
+            // Some TVs lack the per-app page, so fall back to the nearest screen.
+            val screens = listOf(
+                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")),
+                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES),
+                Intent(Settings.ACTION_SECURITY_SETTINGS),
+                Intent(Settings.ACTION_SETTINGS)
+            )
+            for (screen in screens) {
+                try {
+                    context.startActivity(screen.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    break
+                } catch (_: Exception) {
                 }
-                context.startActivity(permIntent)
-            } catch (_: Exception) {
             }
             return JSONObject()
                 .put("ok", false)
+                .put("needsPermission", true)
                 .put("error", "Please enable 'Install unknown apps' for Popcorn-Time in Settings, then try again.")
                 .toString()
         }

@@ -18,6 +18,11 @@
       deviceType === "mobile" ? "android-mobile" : "android-tv",
     );
   } catch {}
+  const listeners = new Map(); // channel -> Set<fn>
+  addListener("app-resumed", () =>
+    window.dispatchEvent(new CustomEvent("popcorntime:app-resumed")),
+  );
+
   // Safety net for the fixed TV layout set in index.html: if this WebView does not
   // scale the page to fit, part of it would be off screen, so go back to normal.
   if (deviceType === "tv") {
@@ -31,7 +36,6 @@
       }, 400);
     });
   }
-  const listeners = new Map(); // channel -> Set<fn>
   const pending = new Map(); // callId -> { resolve, reject }
   let nextCallId = 1;
 
@@ -329,6 +333,13 @@
     saveTextFile: (args) => invokeAsync("saveTextFile", args),
     downloadAndInstallUpdate: (args) =>
       invokeAsync("downloadAndInstallUpdate", args),
+    canInstallUpdates: () => {
+      try {
+        return !!bridge.canInstallUpdates?.();
+      } catch {
+        return false;
+      }
+    },
     cancelUpdate: async () => {
       try {
         bridge.cancelUpdate();

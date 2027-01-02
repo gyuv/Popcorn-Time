@@ -688,6 +688,8 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         try { mainWebView.onResume() } catch (_: Exception) {}
+        // Lets the page carry on after the permission screen or the installer.
+        emitToMain("app-resumed", "null")
         if (playerVisible && lastPlayerUrl != "about:blank") {
             try { playerWebView.onResume() } catch (_: Exception) {}
         }
@@ -1053,6 +1055,9 @@ class MainActivity : AppCompatActivity() {
                 resolveMainAsync(callId, true, res)
             }
         }
+
+        @JavascriptInterface
+        fun canInstallUpdates(): Boolean = UpdateManager.canInstall(this@MainActivity)
 
         @JavascriptInterface
         fun cancelUpdate() {

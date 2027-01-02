@@ -11,8 +11,8 @@ android {
         applicationId 'com.popcorntime.streambert'
         minSdk 26
         targetSdk 34
-        versionCode 20801
-        versionName '2.8.1'
+        versionCode 20802
+        versionName '2.8.2'
     }
 
     // Android only installs an update signed with the same key as the installed

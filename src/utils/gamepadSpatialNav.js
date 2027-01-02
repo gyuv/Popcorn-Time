@@ -177,7 +177,13 @@ export function confirmGamepadFocus() {
 
 export function dismissActiveOverlay() {
   const root = getScopeRoot();
-  if (root === document) return false;
+  if (root === document) {
+    // The update card is no modal, but Back puts it away. While it downloads it
+    // has no close button, so Back can't cancel that by accident.
+    const later = document.querySelector(".update-toast [data-gamepad-close]");
+    later?.click();
+    return !!later;
+  }
   const closeBtn = root.querySelector(
     '[data-gamepad-close], [aria-label="Close" i], .modal-close, .close-btn, .trailer-close-btn',
   );

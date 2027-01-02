@@ -14,6 +14,7 @@
 <br/>
 
 [Downloads & Releases](#-downloads--releases) •
+[Android TV](#-install-on-android-tv-with-downloader) •
 [Platform Showcase](#-platform-showcase) •
 [Key Features](#-key-features) •
 [iOS Web App](#-ios-web-app-pwa) •
@@ -39,6 +40,31 @@ All platform installers and APKs are built automatically via [GitHub Actions](.g
 | **Linux** | Last built for v2.8.0 | **[Download v2.8.0](https://github.com/gyuv/Popcorn-Time/releases/tag/v2.8.0)**, or [build from source](#-build-from-source) |
 
 > **Tip:** Looking for older builds or checksums? Browse every release asset directly on the **[Releases page](https://github.com/gyuv/Popcorn-Time/releases)**.
+
+---
+
+## 📺 Install on Android TV with Downloader
+
+<div align="center">
+
+<a href="https://gyuv.github.io/Popcorn-Time/tv.apk"><img src="screenshots/downloader.png" width="92%" alt="Type gyuv.github.io/Popcorn-Time/tv.apk in the Downloader app on your TV" /></a>
+
+### `gyuv.github.io/Popcorn-Time/tv.apk`
+
+**Starts the download directly. No sign-in, no GitHub page, always the newest version.**
+
+[![Download the TV app](https://img.shields.io/badge/Download-TV%20App-ffbf47?style=for-the-badge&logo=androidtv&logoColor=black&labelColor=faf9f7)](https://gyuv.github.io/Popcorn-Time/tv.apk)
+
+</div>
+
+| Step | On your TV |
+| :---: | :--- |
+| **1** | Install **Downloader by AFTVnews** from the TV's app store. |
+| **2** | Open it and type `gyuv.github.io/Popcorn-Time/tv.apk`, then press **Go**. |
+| **3** | If the TV asks, allow Downloader to install unknown apps. |
+| **4** | Press **Install**, then **Open**. |
+
+**Updates:** the app tells you when a new version is out and downloads it itself, so you only need Downloader once.
 
 ---
 
