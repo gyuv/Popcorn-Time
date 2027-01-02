@@ -588,10 +588,11 @@ export default function UpdateModal({
                   style={{
                     fontFamily: "var(--font-display)",
                     fontSize: 22,
-                    letterSpacing: 1,
+                    fontWeight: 800,
+                    letterSpacing: "-0.04em",
                   }}
                 >
-                  UPDATE AVAILABLE
+                  Update available
                 </span>
               </div>
               <div

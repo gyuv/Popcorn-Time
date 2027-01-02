@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState, useEffect } from "react";
+import { isAndroidTv } from "../utils/platform";
 import MediaCard from "../components/MediaCard";
 import { imgUrl } from "../utils/api";
 import { EyeIcon, WatchedIcon, CalendarIcon, HeartFillIcon, PlayIcon } from "../components/Icons";
@@ -70,6 +71,17 @@ export default function LibraryPage({
     [getRating, ageLimitSetting],
   );
 
+  const stats = [
+    { id: "continue", label: "In progress", value: inProgress.length },
+    { id: "favorites", label: "Favorite shows", value: favoriteSchedules.length },
+    { id: "watchlist", label: "Watchlist", value: saved.length },
+    { id: "history", label: "History", value: history.length },
+  ];
+  const jumpTo = (id) =>
+    document
+      .getElementById(`library-${id}`)
+      ?.scrollIntoView({ behavior: "smooth", block: "start" });
+
   return (
     <div className="fade-in">
       <div className="library-header">
@@ -79,8 +91,24 @@ export default function LibraryPage({
         </div>
       </div>
 
+      {!isAndroidTv() && (
+      <div className="library-stats">
+        {stats.map((st) => (
+          <button
+            key={st.id}
+            className="library-stat"
+            disabled={st.value === 0}
+            onClick={() => jumpTo(st.id)}
+          >
+            <b>{st.value}</b>
+            <span>{st.label}</span>
+          </button>
+        ))}
+      </div>
+      )}
+
       {inProgress.length > 0 && (
-        <div className="library-section">
+        <div className="library-section" id="library-continue">
           <div className="library-section-title">Continue Watching</div>
           <div className="cards-grid">
             {inProgress.map((item, i) => {
@@ -109,7 +137,7 @@ export default function LibraryPage({
       )}
 
       {favoriteSchedules.length > 0 && (
-        <div className="library-section">
+        <div className="library-section" id="library-favorites">
           <div className="library-section-title" style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <HeartFillIcon size={16} /> Favorite TV Shows &amp; Upcoming Episodes ({favoriteSchedules.length})
           </div>
@@ -174,7 +202,7 @@ export default function LibraryPage({
       )}
 
       {saved.length > 0 && (
-        <div className="library-section">
+        <div className="library-section" id="library-watchlist">
           <div className="library-section-title">
             Watchlist ({saved.length})
             {sort !== "manual" && (
@@ -212,7 +240,7 @@ export default function LibraryPage({
       )}
 
       {history.length > 0 && (
-        <div className="library-section">
+        <div className="library-section" id="library-history">
           <div className="library-section-title">Watch History</div>
           <div className="history-rows">
             {history.map((item, i) => {

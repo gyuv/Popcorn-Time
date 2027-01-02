@@ -54,7 +54,7 @@ export default function WindowTitlebar() {
       {/* App name / logo */}
       <div
         style={{
-          paddingLeft: 12, // sit over the sidebar
+          paddingLeft: 12, // align with the window edge
           fontSize: 12,
           fontWeight: 700,
           letterSpacing: 2,

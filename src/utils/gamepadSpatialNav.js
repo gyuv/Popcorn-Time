@@ -10,9 +10,7 @@ const FOCUSABLE_SELECTOR = [
   "button:not(:disabled)",
   '[role="button"]:not([aria-disabled="true"])',
   ".card",
-  ".sidebar-btn",
-  ".saved-thumb",
-  ".episode-card",
+    ".episode-card",
   ".search-result",
   ".search-history-item",
   ".source-dropdown__item",
@@ -25,7 +23,6 @@ const FOCUSABLE_SELECTOR = [
   ".history-row",
   ".episode-check-item",
   ".context-menu-item",
-  ".sidebar-context-menu-item",
   ".chip",
   ".tv-brand",
   ".tv-nav-pill",
@@ -39,6 +36,7 @@ const FOCUSABLE_SELECTOR = [
   "textarea:not([disabled])",
 ].join(",");
 
+const NAV_SELECTOR = ".app-header, .bottom-nav, .tv-topbar";
 const FOCUS_CLASS = "gamepad-focused";
 
 let currentEl = null;
@@ -82,7 +80,7 @@ function isModalRoot(el) {
 function getScopeRoot() {
   const dropdowns = Array.from(
     document.querySelectorAll(
-      ".source-dropdown--fixed, .context-menu, .sidebar-context-menu",
+      ".source-dropdown--fixed, .context-menu, .pop-menu",
     ),
   ).filter((el) => isVisible(el));
   if (dropdowns.length > 0) return dropdowns[dropdowns.length - 1];
@@ -126,12 +124,12 @@ export function setGamepadFocus(
     }
   } catch {}
   if (scroll) {
-    if (currentEl.closest(".tv-hero, .detail-hero")) {
+    if (currentEl.closest(".tv-hero, .home-hero, .detail-hero")) {
       const mainEl = currentEl.closest(".main") || document.querySelector(".main");
       if (mainEl) {
         mainEl.scrollTo?.({ top: 0, behavior });
       }
-    } else if (!currentEl.closest(".tv-topbar")) {
+    } else if (!currentEl.closest(NAV_SELECTOR)) {
       currentEl.scrollIntoView?.({
         block,
         inline: "nearest",
@@ -197,7 +195,7 @@ function pickInitial(candidates, scope = document) {
   let pool = candidates;
   if (scope === document) {
     const contentOnly = candidates.filter(
-      (el) => !el.closest(".sidebar") && !el.closest(".tv-topbar"),
+      (el) => !el.closest(NAV_SELECTOR),
     );
     if (contentOnly.length > 0) pool = contentOnly;
   }
@@ -205,7 +203,7 @@ function pickInitial(candidates, scope = document) {
   let bestScore = Infinity;
   for (const el of pool) {
     const r = el.getBoundingClientRect();
-    const isTopOrSide = !!(el.closest(".sidebar") || el.closest(".tv-topbar"));
+    const isTopOrSide = !!el.closest(NAV_SELECTOR);
     const isCloseBtn = el.hasAttribute("data-gamepad-close");
     const isPrimaryCta = el.matches(
       ".detail-actions .btn-primary, .tv-cta-btn.btn-primary, .tv-upnext-play-btn",

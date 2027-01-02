@@ -2,6 +2,7 @@
 export default function KeyboardShortcutsModal({ onClose }) {
   const shortcuts = [
     { keys: ["Ctrl", "F"], desc: "Open search" },
+    { keys: ["/"], desc: "Open search (outside title pages)" },
     { keys: ["Ctrl", "K"], desc: "Search on a page" },
     { keys: ["Esc"], desc: "Close search / modal" },
     { keys: ["Ctrl", "Z"], desc: "Navigate back" },
@@ -58,11 +59,12 @@ export default function KeyboardShortcutsModal({ onClose }) {
             style={{
               fontFamily: "var(--font-display)",
               fontSize: 22,
-              letterSpacing: 1,
+              fontWeight: 800,
+              letterSpacing: "-0.04em",
               color: "var(--text)",
             }}
           >
-            KEYBOARD SHORTCUTS
+            Keyboard shortcuts
           </div>
           <button
             onClick={onClose}

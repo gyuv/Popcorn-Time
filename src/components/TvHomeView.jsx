@@ -433,7 +433,7 @@ export default function TvHomeView({
           <div
             className="tv-hero-bg"
             style={{
-              backgroundImage: `url(${imgUrl(activeHero.backdrop_path, "original")})`,
+              backgroundImage: `url(${imgUrl(activeHero.backdrop_path, window.innerWidth > 2000 ? "original" : "w1280")})`,
             }}
           />
           <div className="tv-hero-vignette" />

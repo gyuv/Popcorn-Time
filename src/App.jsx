@@ -28,7 +28,8 @@ import {
   clearActivity as clearDiscordActivity,
 } from "./utils/discordPresence";
 
-import Sidebar from "./components/Sidebar";
+import AppNav from "./components/AppNav";
+import { SavedContext } from "./utils/savedContext";
 import SearchModal from "./components/SearchModal";
 import SetupScreen from "./components/SetupScreen";
 import CloseConfirmModal from "./components/CloseConfirmModal";
@@ -100,7 +101,7 @@ export default function App() {
         }
         if (restore.shelfId && typeof restore.trackScrollLeft === "number") {
           const track = document.querySelector(
-            `[data-shelf-id="${restore.shelfId}"] .tv-shelf-track`,
+            `[data-shelf-id="${restore.shelfId}"] .tv-shelf-track, [data-shelf-id="${restore.shelfId}"] .shelf-track`,
           );
           if (track) track.scrollLeft = restore.trackScrollLeft;
         }
@@ -189,7 +190,7 @@ export default function App() {
   // Computed once here and passed as a prop to MoviePage / TVPage so neither
   // page needs to touch storage.  Refreshed via "streambert:player-settings-changed".
   const readPlayerSettings = () => {
-    const accentId = storage.get(STORAGE_KEYS.ACCENT_COLOR) || "red";
+    const accentId = storage.get(STORAGE_KEYS.ACCENT_COLOR) || "afterlight";
     const inPlayer = storage.get(STORAGE_KEYS.ACCENT_IN_PLAYER) !== false; // default true
     const accentHex = inPlayer
       ? (ACCENT_PRESETS.find((p) => p.id === accentId)?.color ?? null)
@@ -591,7 +592,7 @@ export default function App() {
     setDownloads((prev) => prev.filter((d) => d.id !== id));
   }, []);
 
-  // Active download count for sidebar badge
+  // Active download count for the navigation badge
   const activeDownloadCount = useMemo(
     () => downloads.filter((d) => d.status === "downloading").length,
     [downloads],
@@ -783,7 +784,7 @@ export default function App() {
         ? curFocus
         : null;
     const shelfEl = validFocus?.closest("[data-shelf-id]");
-    const trackEl = validFocus?.closest(".tv-shelf-track");
+    const trackEl = validFocus?.closest(".tv-shelf-track, .shelf-track");
     const cardKey =
       validFocus?.getAttribute("data-card-key") ||
       (nextData?.id
@@ -879,6 +880,17 @@ export default function App() {
         if (tag !== "INPUT" && tag !== "TEXTAREA") {
           e.preventDefault();
           setShowShortcuts((v) => !v);
+        }
+      }
+      if (e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const t = e.target;
+        const typing =
+          /^(INPUT|TEXTAREA|SELECT|IFRAME)$/i.test(t?.tagName || "") ||
+          t?.isContentEditable;
+        const playing = pageRef.current === "movie" || pageRef.current === "tv";
+        if (!typing && !playing) {
+          e.preventDefault();
+          setShowSearch(true);
         }
       }
       // Ctrl+Z / Cmd+Z → navigate back
@@ -1081,6 +1093,7 @@ export default function App() {
       id: item.id,
       title: item.title || item.name,
       poster_path: item.poster_path,
+      backdrop_path: item.backdrop_path || null,
       media_type: getMediaType(item),
       watchedAt: Date.now(),
       // Store as numbers so the progress key always matches exactly
@@ -1218,6 +1231,12 @@ export default function App() {
     storage.set("savedOrder", newOrder);
   }, []);
 
+  const savedApi = useMemo(
+    () => ({ isSaved, toggle: toggleSave }),
+    [isSaved, toggleSave],
+  );
+  const openSearch = useCallback(() => setShowSearch(true), []);
+
   // Stable handler
   const handleGoToDownloads = useCallback(
     (id) => {
@@ -1235,12 +1254,14 @@ export default function App() {
 
   return (
     <ErrorBoundary>
+      <SavedContext.Provider value={savedApi}>
       {hasCustomTitlebar && <WindowTitlebar />}
       <div>
-        <Sidebar
+        <AppNav
+          isMac={platform === "darwin"}
           page={page}
           onNavigate={navigate}
-          onSearch={() => setShowSearch(true)}
+          onSearch={openSearch}
           savedList={savedList}
           activeDownloads={activeDownloadCount}
           onReorderSaved={handleReorderSaved}
@@ -1252,7 +1273,7 @@ export default function App() {
           onOpenIosGuide={() => setShowIosGuide(true)}
         />
 
-        <div className="main">
+        <div className="main" data-page={page}>
           {/* ── API key status banner ── */}
           {/* Suspense boundary: lazy page chunks are fetched on first visit */}
           {apiKeyStatus === "invalid_token" && (
@@ -1284,15 +1305,8 @@ export default function App() {
           )}
           <Suspense
             fallback={
-              <div
-                style={{
-                  color: "var(--text2)",
-                  padding: 48,
-                  textAlign: "center",
-                  fontSize: 15,
-                }}
-              >
-                Laden…
+              <div className="page-loading">
+                <div className="spinner" />
               </div>
             }
           >
@@ -1301,6 +1315,9 @@ export default function App() {
               aria-hidden={page !== "home"}
             >
               <HomePage
+                active={page === "home"}
+                onNavigate={navigate}
+                onSearch={openSearch}
                 trending={trending}
                 trendingTV={trendingTV}
                 loading={loadingHome}
@@ -1445,8 +1462,7 @@ export default function App() {
               left: 0,
               right: 0,
               zIndex: 9999,
-              background: "rgba(229,9,20,0.92)",
-              backdropFilter: "blur(8px)",
+              background: "var(--accent)",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
@@ -1455,17 +1471,17 @@ export default function App() {
               boxShadow: "0 2px 16px rgba(0,0,0,0.4)",
               fontSize: 14,
               fontWeight: 500,
-              color: "#fff",
+              color: "var(--on-accent)",
             }}
           >
-            <span>🎉 Popcorn-Time v{updateBanner.latest} is available!</span>
+            <span>Popcorn-Time v{updateBanner.latest} is available!</span>
             <button
               onClick={() => setShowUpdateModal(true)}
               style={{
-                color: "#fff",
+                color: "inherit",
                 fontWeight: 700,
-                background: "rgba(255,255,255,0.18)",
-                border: "1px solid rgba(255,255,255,0.4)",
+                background: "rgba(0,0,0,0.12)",
+                border: "1px solid rgba(0,0,0,0.3)",
                 borderRadius: 6,
                 padding: "4px 12px",
                 fontSize: 13,
@@ -1479,7 +1495,7 @@ export default function App() {
               style={{
                 background: "transparent",
                 border: "none",
-                color: "rgba(255,255,255,0.7)",
+                color: "inherit",
                 cursor: "pointer",
                 fontSize: 18,
                 lineHeight: 1,
@@ -1505,8 +1521,8 @@ export default function App() {
           <div
             style={{
               position: "fixed",
-              bottom: 24,
-              left: "calc(var(--sidebar) + 24px)",
+              bottom: "calc(var(--bottom-nav) + 24px)",
+              left: 24,
               zIndex: 500,
               background: "var(--surface2)",
               border: "1px solid var(--border)",
@@ -1708,6 +1724,7 @@ export default function App() {
           <KeyboardShortcutsModal onClose={() => setShowShortcuts(false)} />
         )}
       </div>
+    </SavedContext.Provider>
     </ErrorBoundary>
   );
 }

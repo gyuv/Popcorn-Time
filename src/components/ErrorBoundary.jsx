@@ -59,11 +59,12 @@ export default class ErrorBoundary extends Component {
           style={{
             fontFamily: "var(--font-display, monospace)",
             fontSize: 28,
-            letterSpacing: 1,
+            fontWeight: 800,
+            letterSpacing: "-0.04em",
             color: "#fff",
           }}
         >
-          SOMETHING WENT WRONG
+          Something went wrong
         </div>
 
         <div

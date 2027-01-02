@@ -1,5 +1,14 @@
-import { useState, useEffect, useRef, useCallback, memo } from "react";
+import {
+  useState,
+  useEffect,
+  useRef,
+  useCallback,
+  useContext,
+  memo,
+} from "react";
 import { imgUrl, isAnimeContent } from "../utils/api";
+import { isAndroidTv } from "../utils/platform";
+import { SavedContext } from "../utils/savedContext";
 import {
   PlayIcon,
   FilmIcon,
@@ -10,6 +19,9 @@ import {
   LockIcon,
   CheckIcon,
   CalendarIcon,
+  StarIcon,
+  BookmarkIcon,
+  BookmarkFillIcon,
 } from "./Icons";
 
 const MediaCard = memo(function MediaCard({
@@ -25,8 +37,14 @@ const MediaCard = memo(function MediaCard({
   isContinue = false,
   upcomingBadge = null,
 }) {
+  // On TV a second focus target inside each card would slow D-pad browsing.
+  const savedApi = useContext(SavedContext);
+  const showSave = savedApi && !isAndroidTv();
+  const isSaved = showSave && savedApi.isSaved(item);
   const title = item.title || item.name;
-  const year = (item.release_date || item.first_air_date || "").slice(0, 4);
+  const year = (item.release_date || item.first_air_date || "").slice(0, 4) ||
+    item.year ||
+    "";
   const isTV = item.media_type === "tv";
   const isAnime = isAnimeContent(item);
 
@@ -112,6 +130,11 @@ const MediaCard = memo(function MediaCard({
               </span>
             </div>
           )}
+          {item.vote_average > 0 && (
+            <div className="card-score">
+              <StarIcon size={11} /> {item.vote_average.toFixed(1)}
+            </div>
+          )}
           {ageRating && (
             <div
               className={`card-age-badge${restricted ? " card-age-badge--restricted" : ""}`}
@@ -173,14 +196,31 @@ const MediaCard = memo(function MediaCard({
           <div className="card-year">
             {isTV && item.season != null && item.episode != null
               ? `S${item.season}E${item.episode}${item.episodeName ? ` · ${item.episodeName}` : ""}`
-              : `${year} · ${isTV ? "Series" : "Movie"}`}
+              : [year, isTV ? "Series" : "Movie"].filter(Boolean).join(" · ")}
           </div>
         </div>
-        <span
-          className={`card-badge${isUnreleased ? " card-badge--unreleased" : ""}${isAnime && !isUnreleased ? " card-badge--anime" : ""}`}
-        >
-          {isUnreleased ? "SOON" : isAnime ? "ANIME" : isTV ? "TV" : "HD"}
-        </span>
+        {(isUnreleased || isAnime) && (
+          <span
+            className={`card-badge${isUnreleased ? " card-badge--unreleased" : " card-badge--anime"}`}
+          >
+            {isUnreleased ? "SOON" : "ANIME"}
+          </span>
+        )}
+        {showSave && (
+          <button
+            className={`card-save${isSaved ? " card-save--on" : ""}`}
+            aria-pressed={isSaved}
+            aria-label={
+              isSaved ? `Remove ${title} from my list` : `Save ${title} to my list`
+            }
+            onClick={(e) => {
+              e.stopPropagation();
+              savedApi.toggle(item);
+            }}
+          >
+            {isSaved ? <BookmarkFillIcon size={16} /> : <BookmarkIcon size={16} />}
+          </button>
+        )}
       </div>
 
       {menu && (

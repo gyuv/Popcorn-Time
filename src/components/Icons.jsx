@@ -828,3 +828,74 @@ export const PhoneInstallIcon = ({ size = 20 }) => (
     <polyline points="9 10 12 13 15 10" />
   </svg>
 );
+
+// ── Cinema UI icons ─────────────────────────────────────────────────────────
+const Line = ({ size = 18, children, strokeWidth = 1.9 }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={strokeWidth}
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    {children}
+  </svg>
+);
+
+export const DiceIcon = (p) => (
+  <Line {...p}>
+    <rect x="3.5" y="3.5" width="17" height="17" rx="4.5" />
+    <path d="M8.5 8.5h.01M15.5 8.5h.01M12 12h.01M8.5 15.5h.01M15.5 15.5h.01" strokeWidth="2.6" />
+  </Line>
+);
+export const MoonIcon = (p) => (
+  <Line {...p}>
+    <path d="M20 14.2A8.3 8.3 0 1 1 9.8 4a6.6 6.6 0 0 0 10.2 10.2Z" />
+  </Line>
+);
+export const TrophyIcon = (p) => (
+  <Line {...p}>
+    <path d="M7.5 4h9v5.5a4.5 4.5 0 0 1-9 0V4ZM7.5 5.5H4.2c0 3 1.2 4.7 3.6 5M16.5 5.5h3.3c0 3-1.2 4.7-3.6 5M12 14v3.500M8.5 20h7" />
+  </Line>
+);
+export const SparkIcon = (p) => (
+  <Line {...p}>
+    <path d="M11 4.500l1.7 4.800L17.5 11l-4.8 1.700L11 17.500l-1.7-4.800L4.5 11l4.8-1.700L11 4.500ZM18.5 3.500v4M16.5 5.500h4M18 16.500v3.500M16.250 18.250h3.5" />
+  </Line>
+);
+export const GlobeIcon = (p) => (
+  <Line {...p}>
+    <circle cx="12" cy="12" r="8.5" />
+    <path d="M3.5 12h17M12 3.500c2.4 2.5 3.5 5.3 3.5 8.500s-1.1 6-3.5 8.500c-2.4-2.5-3.5-5.3-3.5-8.500s1.1-6 3.5-8.500Z" />
+  </Line>
+);
+export const ArrowUpRightIcon = (p) => (
+  <Line {...p} strokeWidth={2.2}>
+    <path d="M7 17 17 7M8.5 7H17v8.5" />
+  </Line>
+);
+export const InfoIcon = (p) => (
+  <Line {...p}>
+    <circle cx="12" cy="12" r="8.5" />
+    <path d="M12 11v5M12 8h.01" />
+  </Line>
+);
+export const PauseIcon = (p) => (
+  <Line {...p} strokeWidth={3}>
+    <path d="M9 6.500v11M15 6.500v11" />
+  </Line>
+);
+export const ChevronDownIcon = (p) => (
+  <Line {...p} strokeWidth={2.2}>
+    <path d="m7 10 5 5 5-5" />
+  </Line>
+);
+export const SortIcon = (p) => (
+  <Line {...p}>
+    <path d="M7 5v14M4 16l3 3 3-3M13 6h7M13 11h5M13 16h3" />
+  </Line>
+);

@@ -45,7 +45,7 @@ All platform installers and APKs are built automatically via [GitHub Actions](.g
 
 ### 🌐 Website & Desktop App (Windows · macOS · Linux)
 
-Responsive dark-cinema interface with hero spotlights, quick language shelf filters, 3D carousels, collection chains, cast explorers, and keyboard shortcuts.
+Full-bleed cinema interface with an auto-advancing hero reel, mood and tool tiles, genre/language/rating filters, side-scrolling shelves (3D carousel and grid optional), collection chains, cast explorers, and keyboard shortcuts.
 
 <table>
   <tr>
