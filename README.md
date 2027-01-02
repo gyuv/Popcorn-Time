@@ -32,7 +32,7 @@ All platform installers and APKs are built automatically via [GitHub Actions](.g
 | **Website (Desktop & Mobile)** | Live Web App | **[Open Web App](https://gyuv.github.io/Popcorn-Time/)** *(auto-deployed from `main`)* |
 | **iOS (iPhone & iPad)** | Safari Full-Screen PWA | Open **[Web App](https://gyuv.github.io/Popcorn-Time/)** in Safari → **Share** → **Add to Home Screen** |
 | **iOS app (sideload)** | `popcorn-time-ios.ipa` | **[Download IPA](https://github.com/gyuv/Popcorn-Time/releases/latest/download/popcorn-time-ios.ipa)**, then install it with AltStore, SideStore or Sideloadly *(see [iOS app](#-ios-app-ipa))* |
-| **Android TV** | `popcorn-time-tv.apk` | **[Download TV APK](https://github.com/gyuv/Popcorn-Time/releases/latest/download/popcorn-time-tv.apk)** |
+| **Android TV** | `popcorn-time-tv.apk` | **[Download TV APK](https://gyuv.github.io/Popcorn-Time/tv.apk)**, or enter `gyuv.github.io/Popcorn-Time/tv.apk` in the **Downloader** app on your TV |
 | **Android Mobile** | `popcorn-time-mobile.apk` | **[Download Mobile APK](https://github.com/gyuv/Popcorn-Time/releases/latest/download/popcorn-time-mobile.apk)** |
 | **macOS (Apple Silicon & Intel)** | Universal `.dmg` | **[Download from Releases](https://github.com/gyuv/Popcorn-Time/releases/latest)** |
 | **Windows** | NSIS Setup `.exe` | **[Download from Releases](https://github.com/gyuv/Popcorn-Time/releases/latest)** |
