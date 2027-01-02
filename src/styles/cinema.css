@@ -1947,10 +1947,14 @@ html .library-fav-schedule {
         flex-wrap: nowrap;
     }
 
+    .browse-filters .pill-row:first-child {
+        gap: 6px;
+    }
+
     .browse-filters .pill-row:first-child .pill {
-        flex: 1;
+        flex: 1 1 auto;
         justify-content: center;
-        padding: 0 8px;
+        padding: 0 10px;
     }
 
     .pill-row--menus {
