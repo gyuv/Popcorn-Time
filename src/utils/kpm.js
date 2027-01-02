@@ -64,12 +64,24 @@ function parseKpmArticles(html) {
   return items;
 }
 
+async function fetchHtml(url) {
+  try {
+    const res = await fetch(url);
+    if (res.ok) return await res.text();
+  } catch {
+    // Browser CORS fallback
+  }
+  const proxyRes = await fetch(
+    `https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`,
+  );
+  if (!proxyRes.ok) throw new Error(`KPM HTTP ${proxyRes.status}`);
+  return await proxyRes.text();
+}
+
 export async function fetchKpmCatalog(page = 1) {
   if (_kpmCatalogCache.has(page)) return _kpmCatalogCache.get(page);
   const url = page <= 1 ? `${KPM_BASE}/` : `${KPM_BASE}/page/${page}/`;
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`KPM catalog HTTP ${res.status}`);
-  const html = await res.text();
+  const html = await fetchHtml(url);
   const items = parseKpmArticles(html);
   _kpmCatalogCache.set(page, items);
   return items;
@@ -82,10 +94,12 @@ export async function searchKpmByTitle(title) {
     .trim();
   if (!clean) return [];
   const url = `${KPM_BASE}/?s=${encodeURIComponent(clean)}`;
-  const res = await fetch(url);
-  if (!res.ok) return [];
-  const html = await res.text();
-  return parseKpmArticles(html);
+  try {
+    const html = await fetchHtml(url);
+    return parseKpmArticles(html);
+  } catch {
+    return [];
+  }
 }
 
 function extractStreamFromHtml(html) {
@@ -126,9 +140,7 @@ function extractStreamFromHtml(html) {
 export async function fetchKpmServers(kpmUrl) {
   if (!kpmUrl) return [];
   if (_kpmStreamCache.has(kpmUrl)) return _kpmStreamCache.get(kpmUrl);
-  const res = await fetch(kpmUrl);
-  if (!res.ok) throw new Error(`KPM page HTTP ${res.status}`);
-  const html = await res.text();
+  const html = await fetchHtml(kpmUrl);
   const streams = extractStreamFromHtml(html);
   if (streams.length > 0) _kpmStreamCache.set(kpmUrl, streams);
   return streams;

@@ -21,6 +21,20 @@ function decodeHtml(str) {
   }
 }
 
+async function fetchHtml(url) {
+  try {
+    const res = await fetch(url);
+    if (res.ok) return await res.text();
+  } catch {
+    // Browser CORS fallback
+  }
+  const proxyRes = await fetch(
+    `https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`,
+  );
+  if (!proxyRes.ok) throw new Error(`Freudx HTTP ${proxyRes.status}`);
+  return await proxyRes.text();
+}
+
 export async function fetchFreudxCatalog(page = 1) {
   if (_catalogCache.has(page)) return _catalogCache.get(page);
 
@@ -29,9 +43,7 @@ export async function fetchFreudxCatalog(page = 1) {
       ? `${FREUDX_BASE}/movies/all/newest.html`
       : `${FREUDX_BASE}/movies/all/newest/${page}.html`;
 
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`Freudx catalog HTTP ${res.status}`);
-  const html = await res.text();
+  const html = await fetchHtml(url);
 
   const doc = new DOMParser().parseFromString(html, "text/html");
   const anchors = Array.from(
@@ -126,9 +138,7 @@ export async function fetchFreudxCatalog(page = 1) {
 }
 
 async function extractIframeFromPlayerPage(playerUrl) {
-  const res = await fetch(playerUrl);
-  if (!res.ok) return null;
-  const html = await res.text();
+  const html = await fetchHtml(playerUrl);
   const doc = new DOMParser().parseFromString(html, "text/html");
   const iframe = doc.querySelector("iframe[src]");
   const iframeSrc = iframe?.getAttribute("src") || "";
@@ -147,9 +157,7 @@ export async function fetchFreudxServers(freudxUrl) {
   if (!freudxUrl) return [];
   if (_serverCache.has(freudxUrl)) return _serverCache.get(freudxUrl);
 
-  const pageRes = await fetch(freudxUrl);
-  if (!pageRes.ok) throw new Error(`Freudx page HTTP ${pageRes.status}`);
-  const pageHtml = await pageRes.text();
+  const pageHtml = await fetchHtml(freudxUrl);
   const pageDoc = new DOMParser().parseFromString(pageHtml, "text/html");
 
   const playAnchor =

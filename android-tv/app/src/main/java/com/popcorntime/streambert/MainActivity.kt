@@ -204,6 +204,15 @@ class MainActivity : AppCompatActivity() {
         }
         val isVidriftHost = host == "embed.vidrift.net" || host.endsWith(".vidrift.net")
         val isJsPath = pathLower.endsWith(".js")
+        val isNativeCookieEmbed =
+            host == "bysebuho.com" || host.endsWith(".bysebuho.com") ||
+            host == "voe.sx" || host.endsWith(".voe.sx") ||
+            host == "luluvdo.com" || host.endsWith(".luluvdo.com") ||
+            host == "lulustream.com" || host.endsWith(".lulustream.com") ||
+            host == "freudx.xyz" || host.endsWith(".freudx.xyz") ||
+            host == "koreanpornmovie.com" || host.endsWith(".koreanpornmovie.com") ||
+            host == "koreanporn.stream" || host.endsWith(".koreanporn.stream")
+        if (isNativeCookieEmbed) return null
         // Keep embed.vidrift.net HTML/API on WebView's own cookie stack (already TLS-compatible),
         // while patching its .js scripts for Chrome 66 and proxying external CDNs via OkHttp.
         if (isVidriftHost && !isJsPath) return null
@@ -2024,7 +2033,21 @@ class MainActivity : AppCompatActivity() {
                 val cleanDefault = getCleanUserAgent()
                 playerWebView.settings.userAgentString = if (userAgent.isNotBlank()) userAgent else cleanDefault
                 try { playerWebView.onResume() } catch (_: Exception) {}
-                playerWebView.loadUrl(target)
+                val targetPath = target.substringBefore("?").lowercase()
+                if (targetPath.endsWith(".mp4") || targetPath.endsWith(".webm")) {
+                    val escaped = target.replace("\"", "&quot;")
+                    val html = """
+                        <!DOCTYPE html>
+                        <html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+                        <style>html,body{margin:0;padding:0;width:100%;height:100%;background:#000;overflow:hidden}video{width:100%;height:100%;object-fit:contain;background:#000}</style>
+                        </head><body>
+                        <video id="video" controls autoplay playsinline preload="auto"><source src="$escaped" type="video/mp4"></video>
+                        </body></html>
+                    """.trimIndent()
+                    playerWebView.loadDataWithBaseURL("https://koreanpornmovie.com/", html, "text/html", "utf-8", null)
+                } else {
+                    playerWebView.loadUrl(target)
+                }
             }
         }
 
