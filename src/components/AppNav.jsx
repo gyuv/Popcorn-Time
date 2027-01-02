@@ -361,6 +361,12 @@ function MyListPopover({ items, onClose, onOpen, onReorder, onRemove }) {
   );
 }
 
+// The menu is narrow, so the clock leaves out "AM" and "PM".
+const railTime = () =>
+  new Date()
+    .toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
+    .replace(/[^\d:.]/g, "");
+
 function TvTopBar({
   page,
   onNavigate,
@@ -372,87 +378,64 @@ function TvTopBar({
 }) {
   const { category, browse } = useBrowse(page, onNavigate);
   const [clock, setClock] = useState(() =>
-    new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+    railTime(),
   );
   useEffect(() => {
     const t = setInterval(() => {
-      setClock(
-        new Date().toLocaleTimeString([], {
-          hour: "2-digit",
-          minute: "2-digit",
-        }),
-      );
+      setClock(railTime());
     }, 30000);
     return () => clearInterval(t);
   }, []);
 
+  const link = (key, label, Icon, onClick, { active, className, aria } = {}) => (
+    <button
+      key={key}
+      className={`tv-nav-pill${active ? " tv-nav-pill--active" : ""}${className ? ` ${className}` : ""}`}
+      onClick={onClick}
+      aria-label={aria}
+    >
+      <Icon size={21} />
+      <span>{label}</span>
+    </button>
+  );
+
+  // A side menu: icons only, until the remote moves into it.
   return (
     <header className="tv-topbar">
-      <div className="tv-topbar-left">
-        {canGoBack && (
-          <button
-            className="tv-nav-pill tv-nav-pill--icon"
-            onClick={onBack}
-            title="Back"
-          >
-            <BackIcon />
-          </button>
-        )}
-        <div className="tv-brand" onClick={() => browse("all")}>
-          <div className="tv-brand-logo">
-            <StreambertLogo />
-          </div>
-          <span className="app-brand-name">
-            popcorn<b>time</b>
-          </span>
+      <div className="tv-brand" data-gamepad-ignore>
+        <div className="tv-brand-logo">
+          <StreambertLogo />
         </div>
+        <span className="app-brand-name">
+          popcorn<b>time</b>
+        </span>
       </div>
 
-      <nav className="tv-topbar-nav">
-        <button
-          className="tv-nav-pill tv-nav-pill--search"
-          onClick={onSearch}
-          aria-label="Search"
-        >
-          <SearchIcon size={19} />
-        </button>
-        {BROWSE_LINKS.map((l) => (
-          <button
-            key={l.category}
-            className={`tv-nav-pill${page === "home" && category === l.category ? " tv-nav-pill--active" : ""}`}
-            onClick={() => browse(l.category)}
-          >
-            {l.label}
-          </button>
-        ))}
-        <button
-          className={`tv-nav-pill${page === "history" ? " tv-nav-pill--active" : ""}`}
-          onClick={() => onNavigate("history")}
-        >
-          Library
-        </button>
+      <nav className="tv-topbar-nav" aria-label="Main">
+        {canGoBack && link("back", "Back", BackIcon, onBack)}
+        {link("search", "Search", SearchIcon, onSearch, { aria: "Search" })}
+        {BROWSE_LINKS.map((l) =>
+          link(l.category, l.label, l.Icon, () => browse(l.category), {
+            active: page === "home" && category === l.category,
+          }),
+        )}
+        {link("library", "Library", HistoryIcon, () => onNavigate("history"), {
+          active: page === "history",
+        })}
       </nav>
 
       <div className="tv-topbar-right">
-        {onUpdate && (
-          <button className="tv-nav-pill app-update" onClick={onUpdate}>
-            Update
-          </button>
-        )}
-        <button
-          className="tv-nav-pill"
-          onClick={onOpenPrefs}
-          aria-label="TV preferences"
-        >
-          <SlidersIcon size={19} />
-        </button>
-        <button
-          className={`tv-nav-pill${page === "settings" ? " tv-nav-pill--active" : ""}`}
-          onClick={() => onNavigate("settings")}
-          aria-label="Settings"
-        >
-          <SettingsIcon size={19} />
-        </button>
+        {onUpdate &&
+          link("update", "Update", DownloadsQueueIcon, onUpdate, {
+            className: "app-update",
+          })}
+        {link("prefs", "Preferences", SlidersIcon, onOpenPrefs, {
+          aria: "TV preferences",
+        })}
+        {link("settings", "Settings", SettingsIcon, () => onNavigate("settings"), {
+          active: page === "settings",
+          aria: "Settings",
+        })}
         <span className="tv-clock">{clock}</span>
       </div>
     </header>

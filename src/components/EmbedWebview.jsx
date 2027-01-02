@@ -318,7 +318,7 @@ const AndroidEmbedWebview = forwardRef(function AndroidEmbedWebview(
     const occludedByOverlay = inTrailer
       ? !!document.querySelector(".source-dropdown, .context-menu, .pop-menu")
       : !!document.querySelector(
-          ".modal-overlay, .tv-search-overlay, .source-dropdown, .context-menu, .pop-menu, .trailer-overlay, .tv-upnext-overlay, .cast-overlay, .blocked-modal-overlay",
+          ".modal-overlay, .peek-overlay, .tv-search-overlay, .source-dropdown, .context-menu, .pop-menu, .trailer-overlay, .tv-upnext-overlay, .cast-overlay, .blocked-modal-overlay",
         );
     const visible =
       !occludedByOverlay &&

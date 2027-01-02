@@ -34,6 +34,7 @@ import { SavedContext } from "./utils/savedContext";
 import SearchModal from "./components/SearchModal";
 import SetupScreen from "./components/SetupScreen";
 import CloseConfirmModal from "./components/CloseConfirmModal";
+import PeekSheet from "./components/PeekSheet";
 import UpdateToast from "./components/UpdateToast";
 import UpdateModal from "./components/UpdateModal";
 import TvPreferencesModal from "./components/TvPreferencesModal";
@@ -959,6 +960,17 @@ export default function App() {
     toastTimerRef.current = setTimeout(() => setToast(null), 2500);
   }, []);
 
+  // Press and hold has no visible sign, so mention it once on touch screens.
+  useEffect(() => {
+    if (isAndroidTv() || !apiKey || storage.get("peekTipShown")) return;
+    if (!window.matchMedia("(hover: none)").matches) return;
+    const t = setTimeout(() => {
+      storage.set("peekTipShown", true);
+      showToast("Tip: press and hold a poster for a quick look");
+    }, 6000);
+    return () => clearTimeout(t);
+  }, [apiKey, showToast]);
+
   const getMediaType = useCallback(
     (item) => item.media_type || (item.first_air_date ? "tv" : "movie"),
     [],
@@ -1469,6 +1481,15 @@ export default function App() {
         )}
         {showIosGuide && (
           <IosWebAppModal onClose={() => setShowIosGuide(false)} />
+        )}
+        {!isAndroidTv() && (
+          <PeekSheet
+            progress={progress}
+            watched={watched}
+            onSelect={handleSelectResult}
+            onMarkWatched={markWatched}
+            onMarkUnwatched={markUnwatched}
+          />
         )}
         {updateBanner && !updateHidden && !showUpdateModal && (
           <UpdateToast

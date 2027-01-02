@@ -72,11 +72,19 @@ export function useGamepadNav({ enabled, onBack, onOpenSearch }) {
     };
 
     window.__handleTvBack = handleTvBack;
+    const remote = (key) =>
+      window.dispatchEvent(
+        new CustomEvent("popcorntime:remote", { detail: key }),
+      );
     window.__tvOnEnter = () => {
+      remote("enter");
       ensureInitialFocus();
       return confirmGamepadFocus();
     };
     window.__tvOnDirection = (dir) => {
+      const asleep = !!document.querySelector(".tv-ambient-overlay");
+      remote(dir);
+      if (asleep) return true; // the first press only wakes the screen
       const active = document.activeElement;
       const isText =
         active &&

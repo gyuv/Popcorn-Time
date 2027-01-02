@@ -41,7 +41,10 @@ const FOCUSABLE_SELECTOR = [
 const NAV_SELECTOR = ".app-header, .bottom-nav, .tv-topbar";
 const FOCUS_CLASS = "gamepad-focused";
 
+const RAIL_SELECTOR = ".tv-topbar"; // the TV's side menu
+
 let currentEl = null;
+let lastContentEl = null; // where the side menu returns to
 
 function isVisible(el) {
   if (!el || !(el instanceof HTMLElement) || !el.isConnected) return false;
@@ -111,6 +114,52 @@ function clearHighlight() {
   currentEl?.classList.remove(FOCUS_CLASS);
 }
 
+/**
+ * TV home: one row at a time sits under the stage, and the row slides so that
+ * the focused card stays in the same place.
+ */
+let lastGlide = 0;
+function glideRows(el) {
+  const home = el.closest(".tv-home");
+  const rows = home?.querySelector(".tv-rows");
+  if (!rows) return false;
+  // While a key is held, the animation would fall behind the focus.
+  const now = Date.now();
+  const calm =
+    document.body.classList.contains("no-anim") || now - lastGlide < 200;
+  lastGlide = now;
+  const to = (box, pos) => {
+    try {
+      box.scrollTo({ ...pos, behavior: calm ? "auto" : "smooth" });
+    } catch {
+      if ("top" in pos) box.scrollTop = pos.top;
+      if ("left" in pos) box.scrollLeft = pos.left;
+    }
+  };
+  if (!rows.contains(el)) {
+    to(rows, { top: 0 });
+    return true;
+  }
+  const row = el.closest("[data-shelf-id], .tools");
+  if (!row) return false; // result grids scroll like any page
+  to(rows, {
+    top:
+      rows.scrollTop +
+      row.getBoundingClientRect().top -
+      rows.getBoundingClientRect().top,
+  });
+  const track = el.closest(".tv-shelf-track");
+  if (track)
+    to(track, {
+      left:
+        track.scrollLeft +
+        el.getBoundingClientRect().left -
+        track.getBoundingClientRect().left -
+        12,
+    });
+  return true;
+}
+
 export function setGamepadFocus(
   el,
   { scroll = true, block = "nearest", behavior = "auto" } = {},
@@ -125,7 +174,12 @@ export function setGamepadFocus(
       currentEl.focus?.({ preventScroll: true });
     }
   } catch {}
+  if (!currentEl.closest(RAIL_SELECTOR)) lastContentEl = currentEl;
+  window.dispatchEvent(
+    new CustomEvent("popcorntime:focus", { detail: currentEl }),
+  );
   if (scroll) {
+    if (glideRows(currentEl)) return;
     if (currentEl.closest(".tv-hero, .home-hero, .detail-hero")) {
       const mainEl = currentEl.closest(".main") || document.querySelector(".main");
       if (mainEl) {
@@ -254,38 +308,8 @@ function nudgeValue(el, direction) {
   return true;
 }
 
-export function moveGamepadFocus(direction) {
-  let candidates = getCandidates();
-  if (candidates.length === 0) return false;
-
-  const from = getGamepadFocus();
-  if (!from || !candidates.includes(from)) {
-    setGamepadFocus(pickInitial(candidates, getScopeRoot()));
-    return true;
-  }
-  const horizontal = direction === "left" || direction === "right";
-  if (horizontal && nudgeValue(from, direction)) return true;
-
-  // Side-by-side panes (keyboard | results): up and down stay in their pane,
-  // left and right only cross over at its edge.
-  const zone = from.closest("[data-nav-zone]");
-  if (zone) {
-    const inside = candidates.filter((el) => zone.contains(el));
-    const sign = direction === "right" ? 1 : -1;
-    const box = from.getBoundingClientRect();
-    const more =
-      !horizontal ||
-      inside.some((el) => {
-        const r = el.getBoundingClientRect();
-        return (
-          el !== from &&
-          (r.left + r.width / 2 - box.left - box.width / 2) * sign > 4 &&
-          Math.min(box.bottom, r.bottom) - Math.max(box.top, r.top) > 2
-        );
-      });
-    if (more) candidates = inside;
-  }
-
+/** The candidate that lies next in a direction, or null. */
+function nearest(from, candidates, direction) {
   const fromRect = from.getBoundingClientRect();
   const fromCx = fromRect.left + fromRect.width / 2;
   const fromCy = fromRect.top + fromRect.height / 2;
@@ -359,9 +383,84 @@ export function moveGamepadFocus(direction) {
       }
     }
   }
+  return best;
+}
 
+export function moveGamepadFocus(direction) {
+  let candidates = getCandidates();
+  if (candidates.length === 0) return false;
+
+  const from = getGamepadFocus();
+  if (!from || !candidates.includes(from)) {
+    setGamepadFocus(pickInitial(candidates, getScopeRoot()));
+    return true;
+  }
+  const horizontal = direction === "left" || direction === "right";
+  if (horizontal && nudgeValue(from, direction)) return true;
+
+  // The side menu is a place of its own: left from the edge of the page opens
+  // it on the current section, right goes back to where the viewer was.
+  const rail = candidates.filter((el) => el.closest(RAIL_SELECTOR));
+  if (rail.length > 0) {
+    if (rail.includes(from)) {
+      if (direction === "right") {
+        const content = candidates.filter((el) => !rail.includes(el));
+        const back = content.includes(lastContentEl)
+          ? lastContentEl
+          : pickInitial(content);
+        if (back) setGamepadFocus(back);
+        return !!back;
+      }
+      candidates = rail;
+    } else {
+      candidates = candidates.filter((el) => !rail.includes(el));
+    }
+  }
+
+  // Scrolling rows: rows scrolled out of view lie underneath the stage, so look
+  // inside the list first and leave it only from its first or last row.
+  const flow = from.closest('[data-nav-zone="flow"]');
+  if (flow) {
+    const inside = candidates.filter((el) => flow.contains(el));
+    const best = nearest(from, inside, direction);
+    if (best) {
+      setGamepadFocus(best);
+      return true;
+    }
+    candidates = candidates.filter((el) => !flow.contains(el));
+  }
+
+  // Side-by-side panes (keyboard | results): up and down stay in their pane,
+  // left and right only cross over at its edge.
+  const zone = flow ? null : from.closest("[data-nav-zone]");
+  if (zone) {
+    const inside = candidates.filter((el) => zone.contains(el));
+    const sign = direction === "right" ? 1 : -1;
+    const box = from.getBoundingClientRect();
+    const more =
+      !horizontal ||
+      inside.some((el) => {
+        const r = el.getBoundingClientRect();
+        return (
+          el !== from &&
+          (r.left + r.width / 2 - box.left - box.width / 2) * sign > 4 &&
+          Math.min(box.bottom, r.bottom) - Math.max(box.top, r.top) > 2
+        );
+      });
+    if (more) candidates = inside;
+  }
+
+  const best = nearest(from, candidates, direction);
   if (best) {
     setGamepadFocus(best);
+    return true;
+  }
+  if (direction === "left" && rail.length > 0 && !rail.includes(from)) {
+    setGamepadFocus(
+      rail.find((el) => el.matches(".tv-nav-pill--active")) ||
+        rail.find((el) => el.matches(".tv-nav-pill")) ||
+        rail[0],
+    );
     return true;
   }
   return false;

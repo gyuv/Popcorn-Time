@@ -278,6 +278,12 @@ export default function TvPreferencesModal({ onClose }) {
                 Spotlight Auto-Cycle: {prefs.heroAutoCycle ? "ON" : "OFF"}
               </button>
               <button
+                className={`tv-pref-chip${prefs.ambient ? " tv-pref-chip--active" : ""}`}
+                onClick={() => updatePrefs({ ambient: !prefs.ambient })}
+              >
+                Ambient Slideshow When Idle: {prefs.ambient ? "ON" : "OFF"}
+              </button>
+              <button
                 className={`tv-pref-chip${autoplayEnabled ? " tv-pref-chip--active" : ""}`}
                 onClick={toggleAutoplayEnabled}
               >
