@@ -51,14 +51,14 @@ All platform installers and APKs are built automatically via [GitHub Actions](.g
 
 ### Downloader code: `2163140`
 
-**Starts the download directly. No sign-in, and always the newest version.**
+**No sign-in, and always the newest version.**
 
 </div>
 
 | Step | On your TV |
 | :---: | :--- |
 | **1** | Install **Downloader by AFTVnews** from the TV's app store. |
-| **2** | Open it, enter **`2163140`** and press **Go**. |
+| **2** | Open it, enter **`2163140`** and press **Go**. If a countdown page appears, wait a few seconds. |
 | **3** | If the TV asks, allow Downloader to install unknown apps. |
 | **4** | Press **Install**, then **Open**. |
 
