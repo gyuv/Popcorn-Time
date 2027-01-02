@@ -2,14 +2,12 @@ import { useState, useEffect, useMemo, useCallback } from "react";
 import MediaCard from "../components/MediaCard";
 import TrendingCarousel from "../components/TrendingCarousel";
 import TvHomeView from "../components/TvHomeView";
-import {
-  PlayIcon,
-  StarIcon,
-  WifiOffIcon,
-  PhoneInstallIcon,
-  FilterIcon,
-} from "../components/Icons";
-import { imgUrl, tmdbFetch } from "../utils/api";
+import HomeHero from "../components/home/HomeHero";
+import ToolTiles from "../components/home/ToolTiles";
+import FilterBar from "../components/home/FilterBar";
+import Shelf from "../components/home/Shelf";
+import { WifiOffIcon, PhoneInstallIcon } from "../components/Icons";
+import { tmdbFetch } from "../utils/api";
 import { useRatings, getRatingForItem } from "../utils/useRatings";
 import { isRestricted } from "../utils/ageRating";
 import { storage } from "../utils/storage";
@@ -25,13 +23,7 @@ import {
   loadTvPrefs,
   saveTvPrefs,
 } from "../utils/tvPrefs";
-import {
-  CATEGORIES,
-  GENRES,
-  SORTS,
-  RATINGS,
-  useDiscoverResults,
-} from "../utils/discover";
+import { CATEGORIES, GENRES, SORTS, useDiscoverResults } from "../utils/discover";
 
 /**
  * Extract up to `count` unique, recently watched items from the user's
@@ -57,7 +49,24 @@ function getRecentHistoryItems(history, count = 5) {
   return unique;
 }
 
+/** Stable "pick of the day": changes at midnight, never mid-session. */
+function pickTonight(pool, history) {
+  const seen = new Set((history || []).map((h) => `${h.media_type}_${h.id}`));
+  const good = pool.filter(
+    (i) => i.vote_average >= 7 && !seen.has(`${i.media_type}_${i.id}`),
+  );
+  if (good.length === 0) return null;
+  const now = new Date();
+  const day = Math.floor(
+    Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 864e5,
+  );
+  return good[day % good.length];
+}
+
 export default function HomePage({
+  active = true,
+  onNavigate,
+  onSearch,
   trending,
   trendingTV,
   loading,
@@ -81,7 +90,6 @@ export default function HomePage({
   const [topRatedItems, setTopRatedItems] = useState([]);
   const [latestMovies, setLatestMovies] = useState([]);
   const [tvPrefs, setTvPrefs] = useState(loadTvPrefs);
-  const [filtersOpen, setFiltersOpen] = useState(false);
   const [langMovies, setLangMovies] = useState(null);
   const [langTV, setLangTV] = useState(null);
   const [langTopRated, setLangTopRated] = useState(null);
@@ -216,11 +224,6 @@ export default function HomePage({
       selectedLangs.length > 0 && langTopRated ? langTopRated : topRatedItems,
     [selectedLangs.length, langTopRated, topRatedItems],
   );
-  const hero =
-    (selectedLangs.length > 0 &&
-      (langMovies?.find((m) => m.backdrop_path) || langMovies?.[0])) ||
-    trending[0];
-
   // Fetch Latest Movies (respects selected content languages and metadata language)
   useEffect(() => {
     if (!apiKey || offline) return;
@@ -321,6 +324,31 @@ export default function HomePage({
         (prefSet.has(a.original_language) ? 1 : 0),
     );
   }, [recommendedItems, itemRestricted, selectedLangs]);
+
+  // Featured slides: alternate movies and series, skipping age-restricted titles
+  const heroSlides = useMemo(() => {
+    const out = [];
+    for (let i = 0; i < 3; i++) {
+      if (trendingMovieItems[i]) out.push(trendingMovieItems[i]);
+      if (trendingTVItems[i]) out.push(trendingTVItems[i]);
+    }
+    return out.filter((i) => i.backdrop_path && !itemRestricted(i));
+  }, [trendingMovieItems, trendingTVItems, itemRestricted]);
+
+  const pool = useMemo(
+    () =>
+      [...trendingMovieItems, ...trendingTVItems, ...effectiveTopRatedItems].filter(
+        (i) => !itemRestricted(i),
+      ),
+    [trendingMovieItems, trendingTVItems, effectiveTopRatedItems, itemRestricted],
+  );
+  const tonight = useMemo(() => pickTonight(pool, history), [pool, history]);
+
+  // Jumping into (or out of) a filtered view starts at the top of the page.
+  const applyFilters = (patch) => {
+    updateFilterPrefs(patch);
+    if (!isFiltered) document.querySelector(".main")?.scrollTo?.(0, 0);
+  };
 
   // Fetch personalised recommendations from multiple recent history items
   useEffect(() => {
@@ -449,8 +477,120 @@ export default function HomePage({
     );
   }
 
+  const cardFor = (item, extra) => {
+    const rk = `${item.media_type === "tv" ? "tv" : "movie"}_${item.id}`;
+    const rd = enrichedRatingsMap[rk] || {};
+    return (
+      <MediaCard
+        key={rk}
+        item={item}
+        onClick={() => onSelect(item)}
+        progress={0}
+        watched={watched}
+        onMarkWatched={onMarkWatched}
+        onMarkUnwatched={onMarkUnwatched}
+        ageRating={rd.cert}
+        restricted={rd.restricted}
+        {...extra}
+      />
+    );
+  };
+
+  const renderRow = (key, title, items, { ranked = false } = {}) => {
+    if (!items || items.length === 0) return null;
+    if (viewMode === "carousel")
+      return (
+        <TrendingCarousel
+          key={key}
+          items={items}
+          title={title}
+          onSelect={onSelect}
+          ratingsMap={enrichedRatingsMap}
+        />
+      );
+    if (viewMode === "list")
+      return (
+        <section key={key} className="shelf">
+          <div className="shelf-head">
+            <h3 className="shelf-title">{title}</h3>
+          </div>
+          <div className="cards-grid">{items.map((i) => cardFor(i))}</div>
+        </section>
+      );
+    return (
+      <Shelf key={key} id={key} title={title} ranked={ranked}>
+        {items.map((i) => cardFor(i))}
+      </Shelf>
+    );
+  };
+
+  const renderContinue = () => {
+    if (inProgress.length === 0) return null;
+    const grid = viewMode === "list";
+    const cards = inProgress.map((item) => {
+      const pk =
+        item.media_type === "movie"
+          ? `movie_${item.id}`
+          : `tv_${item.id}_s${item.season}e${item.episode}`;
+      return cardFor(item, {
+        landscape: !grid,
+        isContinue: true,
+        progress: progress[pk] || 0,
+        ageRating: getRating(item).cert,
+        restricted: itemRestricted(item),
+      });
+    });
+    return grid ? (
+      <section key="continue" className="shelf">
+        <div className="shelf-head">
+          <h3 className="shelf-title">Continue Watching</h3>
+        </div>
+        <div className="cards-grid">{cards}</div>
+      </section>
+    ) : (
+      <Shelf key="continue" id="continue" title="Continue Watching" wide>
+        {cards}
+      </Shelf>
+    );
+  };
+
+  const rows = {
+    latestMovies: () =>
+      renderRow(
+        "latestMovies",
+        langBadgeLabel ? `Latest Movies · ${langBadgeLabel}` : "Latest Movies",
+        filteredLatestMovies,
+      ),
+    recommended: () =>
+      renderRow("recommended", "Recommended for You", filteredRecommendedItems),
+    trendingMovies: () =>
+      renderRow("trendingMovies", "Trending Movies", trendingMovieItems, {
+        // Rank numerals only make sense for the real weekly chart.
+        ranked: selectedLangs.length === 0,
+      }),
+    trendingTV: () => renderRow("trendingTV", "Trending Series", trendingTVItems),
+    topRated: () => renderRow("topRated", "Top Rated", effectiveTopRatedItems),
+  };
+
+  const visibleRow = (id) => (rowVisible[id] ? rows[id]?.() : null);
+  const ready = !offline && !loading;
+  const showHero = ready && !isFiltered && heroSlides.length > 0;
+  const genreLabel = GENRES.find((g) => g.id === tvPrefs.genreId)?.label;
+  const categoryLabel = CATEGORIES.find((c) => c.id === tvPrefs.category)?.label;
+  const browseTitle = !isFiltered
+    ? "Browse"
+    : tvPrefs.genreId !== "all"
+      ? tvPrefs.category !== "all"
+        ? `${genreLabel} ${categoryLabel}`
+        : genreLabel
+      : tvPrefs.category !== "all"
+        ? categoryLabel
+        : tvPrefs.sortBy !== "popularity.desc"
+          ? SORTS.find((s) => s.id === tvPrefs.sortBy)?.label
+          : "Results";
+
   return (
-    <div className="fade-in">
+    <div className={`home${showHero ? "" : " home--flat"}`}>
       {/* ── Offline ── */}
       {offline && (
         <div
@@ -484,55 +624,16 @@ export default function HomePage({
         </div>
       )}
 
-      {!offline && loading && (
-        <div className="loader">
-          <div className="spinner" />
-        </div>
-      )}
+      {!offline && loading && <HomeSkeleton />}
 
-      {/* ── Hero (always first) ── */}
-      {!loading && hero && (
-        <div className="hero">
-          <div
-            className="hero-bg"
-            style={{
-              backgroundImage: `url(${imgUrl(hero.backdrop_path, "original")})`,
-            }}
-          />
-          <div className="hero-gradient" />
-          <div className="hero-content">
-            <div className="hero-type">
-              {hero.media_type === "tv" ? "Trending · Series" : "Trending · Movie"}
-              {hero.original_language
-                ? ` · ${hero.original_language.toUpperCase()}`
-                : ""}
-            </div>
-            <div className="hero-title">{hero.title || hero.name}</div>
-            <div className="hero-meta">
-              <span className="hero-rating">
-                <StarIcon /> {hero.vote_average?.toFixed(1)}
-              </span>
-              <span>
-                {(hero.release_date || hero.first_air_date || "").slice(0, 4)}
-              </span>
-            </div>
-            <div className="hero-overview">{hero.overview}</div>
-            <div className="hero-actions">
-              <button
-                className="btn btn-primary"
-                onClick={() => onSelect(hero)}
-              >
-                <PlayIcon /> Watch Now
-              </button>
-              <button
-                className="btn btn-secondary"
-                onClick={() => onSelect(hero)}
-              >
-                More Info
-              </button>
-            </div>
-          </div>
-        </div>
+      {showHero && (
+        <HomeHero
+          slides={heroSlides}
+          active={active}
+          autoCycle={tvPrefs.heroAutoCycle}
+          apiKey={apiKey}
+          onSelect={onSelect}
+        />
       )}
 
       {/* ── iOS Web App Install Banner (iPhone / iPad Safari) ── */}
@@ -567,321 +668,98 @@ export default function HomePage({
         </div>
       )}
 
-      {/* ── Content Language Quick Filter & Discover Controls ── */}
-      {!offline && !loading && (
+      {ready && !isFiltered && (
         <>
-          <div className="home-lang-bar">
-            <button
-              className={`tv-pref-chip${filtersOpen || isFiltered ? " tv-pref-chip--active" : ""}`}
-              onClick={() => setFiltersOpen((o) => !o)}
-            >
-              <FilterIcon size={13} />
-              <span>{filtersOpen ? "Filters ▴" : "Filters ▾"}</span>
-            </button>
-            {isFiltered && (
-              <button
-                className="tv-pref-chip tv-chip--reset"
-                onClick={() =>
-                  updateFilterPrefs({
-                    category: "all",
-                    genreId: "all",
-                    sortBy: "popularity.desc",
-                    minRating: 0,
-                  })
-                }
-              >
-                Reset
-              </button>
-            )}
-            <button
-              className={`tv-pref-chip${selectedLangs.length === 0 ? " tv-pref-chip--active" : ""}`}
-              onClick={clearPrefLangs}
-            >
-              {selectedLangs.length === 0 ? "✓ " : ""}All Languages
-            </button>
-            {PREFERRED_LANGUAGES.map((l) => {
-              const active = selectedLangs.includes(l.code);
-              return (
-                <button
-                  key={l.code}
-                  className={`tv-pref-chip${active ? " tv-pref-chip--active" : ""}`}
-                  onClick={() => togglePrefLang(l.code)}
-                >
-                  {active ? "✓ " : ""}
-                  {l.label}
-                </button>
-              );
-            })}
-          </div>
-
-          {filtersOpen && (
-            <section className="tv-filter-shell home-filter-shell">
-              <div className="tv-filter-row">
-                <div className="tv-filter-group">
-                  {CATEGORIES.map((c) => (
-                    <button
-                      key={c.id}
-                      className={`tv-chip${tvPrefs.category === c.id ? " tv-chip--active" : ""}`}
-                      onClick={() => updateFilterPrefs({ category: c.id })}
-                    >
-                      {c.label}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="tv-filter-divider" />
-
-                <div className="tv-filter-group">
-                  {SORTS.map((s) => (
-                    <button
-                      key={s.id}
-                      className={`tv-chip${tvPrefs.sortBy === s.id ? " tv-chip--active" : ""}`}
-                      onClick={() => updateFilterPrefs({ sortBy: s.id })}
-                    >
-                      {s.label}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="tv-filter-divider" />
-
-                <div className="tv-filter-group">
-                  {RATINGS.map((r) => (
-                    <button
-                      key={r.value}
-                      className={`tv-chip${tvPrefs.minRating === r.value ? " tv-chip--active" : ""}`}
-                      onClick={() => updateFilterPrefs({ minRating: r.value })}
-                    >
-                      {r.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="tv-genre-row">
-                {GENRES.map((g) => (
-                  <button
-                    key={g.id}
-                    className={`tv-genre-pill${tvPrefs.genreId === g.id ? " tv-genre-pill--active" : ""}`}
-                    onClick={() => updateFilterPrefs({ genreId: g.id })}
-                  >
-                    {g.label}
-                  </button>
-                ))}
-              </div>
-            </section>
-          )}
+          {/* Pick up where you left off comes before any browsing. */}
+          {rowVisible.continue && renderContinue()}
+          <ToolTiles
+            tonight={tonight}
+            onSurprise={() => {
+              if (pool.length)
+                onSelect(pool[Math.floor(Math.random() * pool.length)]);
+            }}
+            onSelect={onSelect}
+            onFilter={applyFilters}
+            onLibrary={() => onNavigate?.("history")}
+            onPersonalize={() => onNavigate?.("settings", { section: "interface" })}
+          />
         </>
       )}
 
-      {/* ── Filtered Discover Grid OR Rows in user-configured order ── */}
-      {isFiltered ? (
-        <div className="section home-filtered-section">
-          <div className="tv-shelf-header">
-            <h2 className="section-title" style={{ marginBottom: 0 }}>
-              Filtered Results
-              {tvPrefs.category !== "all"
-                ? ` · ${CATEGORIES.find((c) => c.id === tvPrefs.category)?.label}`
-                : ""}
-              {tvPrefs.genreId !== "all"
-                ? ` · ${GENRES.find((g) => g.id === tvPrefs.genreId)?.label}`
-                : ""}
-              {langBadgeLabel ? ` · ${langBadgeLabel}` : ""}
-            </h2>
-            {!discoverLoading && (
-              <span className="tv-shelf-count">
-                {discoverTotalResults > discoverItems.length
-                  ? `${discoverItems.length} of ${discoverTotalResults.toLocaleString()} titles`
-                  : `${discoverItems.length} titles`}
-              </span>
+      {ready && (
+        <FilterBar
+          title={browseTitle}
+          count={
+            isFiltered && !discoverLoading
+              ? `${Math.max(discoverTotalResults, discoverItems.length).toLocaleString()} titles`
+              : null
+          }
+          prefs={tvPrefs}
+          languages={selectedLangs}
+          onFilter={applyFilters}
+          onToggleLanguage={togglePrefLang}
+          onClearLanguages={clearPrefLangs}
+          onSearch={onSearch}
+        />
+      )}
+
+      {ready &&
+        (isFiltered ? (
+          <div className="browse-results">
+            {discoverLoading ? (
+              <CardSkeletons />
+            ) : discoverItems.length === 0 ? (
+              <div className="browse-empty">
+                <h3>Nothing matches yet</h3>
+                <p>
+                  Try another language, a lower minimum rating, or reset the
+                  filters.
+                </p>
+              </div>
+            ) : (
+              <>
+                <div className="cards-grid">
+                  {discoverItems.map((i) => cardFor(i))}
+                </div>
+                {discoverHasMore && (
+                  <div ref={discoverSentinelRef} className="browse-more">
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      disabled={discoverLoadingMore}
+                      onClick={loadMoreDiscover}
+                    >
+                      {discoverLoadingMore ? "Loading more..." : "Load more"}
+                    </button>
+                  </div>
+                )}
+              </>
             )}
           </div>
-          {discoverLoading ? (
-            <div className="loader" style={{ minHeight: "35vh" }}>
-              <div className="spinner" />
-            </div>
-          ) : discoverItems.length === 0 ? (
-            <div className="tv-empty-filter">
-              No titles match those filters. Try adding another language, lowering
-              the minimum rating, or resetting filters.
-            </div>
-          ) : (
-            <>
-              <div className="cards-grid">
-                {discoverItems.map((item) => {
-                  const type = item.media_type === "tv" ? "tv" : "movie";
-                  const rk = `${type}_${item.id}`;
-                  const rd = enrichedRatingsMap[rk] || {};
-                  return (
-                    <MediaCard
-                      key={rk}
-                      item={item}
-                      onClick={() => onSelect(item)}
-                      progress={0}
-                      watched={watched}
-                      onMarkWatched={onMarkWatched}
-                      onMarkUnwatched={onMarkUnwatched}
-                      ageRating={rd.cert}
-                      restricted={rd.restricted}
-                    />
-                  );
-                })}
-              </div>
-              {discoverHasMore && (
-                <div
-                  ref={discoverSentinelRef}
-                  style={{
-                    display: "flex",
-                    justifyContent: "center",
-                    padding: "20px 0 8px",
-                  }}
-                >
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    disabled={discoverLoadingMore}
-                    onClick={loadMoreDiscover}
-                  >
-                    {discoverLoadingMore ? "Loading more..." : "Load More Results"}
-                  </button>
-                </div>
-              )}
-            </>
-          )}
-        </div>
-      ) : rowOrder.map((id) => {
-        if (!rowVisible[id]) return null;
+        ) : (
+          rowOrder.map(visibleRow)
+        ))}
+    </div>
+  );
+}
 
-        if (id === "continue") {
-          if (inProgress.length === 0) return null;
-          return (
-            <div key="continue" className="section">
-              <div className="section-title">Continue Watching</div>
-              <div className="cards-grid">
-                {inProgress.map((item) => {
-                  const pk =
-                    item.media_type === "movie"
-                      ? `movie_${item.id}`
-                      : `tv_${item.id}_s${item.season}e${item.episode}`;
-                  const r = getRating(item);
-                  const restr = itemRestricted(item);
-                  return (
-                    <MediaCard
-                      key={`${item.media_type}_${item.id}`}
-                      item={item}
-                      isContinue={true}
-                      onClick={() => onSelect(item)}
-                      progress={progress[pk] || 0}
-                      watched={watched}
-                      onMarkWatched={onMarkWatched}
-                      onMarkUnwatched={onMarkUnwatched}
-                      ageRating={r.cert}
-                      restricted={restr}
-                    />
-                  );
-                })}
-              </div>
-            </div>
-          );
-        }
+function CardSkeletons({ count = 12 }) {
+  return (
+    <div className="cards-grid" aria-hidden="true">
+      {Array.from({ length: count }, (_, i) => (
+        <div key={i} className="skeleton skeleton-card" />
+      ))}
+    </div>
+  );
+}
 
-        // Render a section as a flat cards-grid (list view)
-        const renderList = (key, title, titleHighlight, items) => {
-          if (!items || items.length === 0) return null;
-          return (
-            <div key={key} className="section">
-              <div className="section-title">
-                {titleHighlight ? (
-                  <>
-                    {title}&nbsp;
-                    <span style={{ color: "var(--red)" }}>
-                      {titleHighlight}
-                    </span>
-                  </>
-                ) : (
-                  title
-                )}
-              </div>
-              <div className="cards-grid">
-                {items.map((item) => {
-                  const type = item.media_type === "tv" ? "tv" : "movie";
-                  const rk = `${type}_${item.id}`;
-                  const rd = enrichedRatingsMap[rk] || {};
-                  return (
-                    <MediaCard
-                      key={`${item.media_type}_${item.id}`}
-                      item={item}
-                      onClick={() => onSelect(item)}
-                      progress={0}
-                      watched={watched}
-                      onMarkWatched={onMarkWatched}
-                      onMarkUnwatched={onMarkUnwatched}
-                      ageRating={rd.cert}
-                      restricted={rd.restricted}
-                    />
-                  );
-                })}
-              </div>
-            </div>
-          );
-        };
-
-        const renderSectionRow = (key, title, items) => {
-          if (!items || items.length === 0) return null;
-          if (viewMode === "list") return renderList(key, title, null, items);
-          return (
-            <TrendingCarousel
-              key={key}
-              items={items}
-              title={title}
-              onSelect={onSelect}
-              ratingsMap={enrichedRatingsMap}
-            />
-          );
-        };
-
-        if (id === "latestMovies") {
-          return renderSectionRow(
-            "latestMovies",
-            langBadgeLabel ? `Latest Movies · ${langBadgeLabel}` : "Latest Movies",
-            filteredLatestMovies,
-          );
-        }
-
-        if (id === "recommended") {
-          return renderSectionRow(
-            "recommended",
-            "Recommended for You",
-            filteredRecommendedItems,
-          );
-        }
-
-        if (id === "trendingMovies") {
-          return renderSectionRow(
-            "trendingMovies",
-            "Trending Movies",
-            trendingMovieItems,
-          );
-        }
-
-        if (id === "trendingTV") {
-          return renderSectionRow(
-            "trendingTV",
-            "Trending Series",
-            trendingTVItems,
-          );
-        }
-
-        if (id === "topRated") {
-          return renderSectionRow(
-            "topRated",
-            "Top Rated",
-            effectiveTopRatedItems,
-          );
-        }
-
-        return null;
-      })}
+function HomeSkeleton() {
+  return (
+    <div role="status" aria-label="Loading">
+      <div className="skeleton skeleton-hero" />
+      <div className="browse-results">
+        <CardSkeletons count={6} />
+      </div>
     </div>
   );
 }

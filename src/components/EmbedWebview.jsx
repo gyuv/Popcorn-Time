@@ -306,9 +306,9 @@ const AndroidEmbedWebview = forwardRef(function AndroidEmbedWebview(
     const cs = getComputedStyle(el);
     const inTrailer = !!el.closest(".trailer-overlay");
     const occludedByOverlay = inTrailer
-      ? !!document.querySelector(".source-dropdown, .context-menu, .sidebar-context-menu")
+      ? !!document.querySelector(".source-dropdown, .context-menu, .pop-menu")
       : !!document.querySelector(
-          ".modal-overlay, .source-dropdown, .context-menu, .sidebar-context-menu, .trailer-overlay, .tv-upnext-overlay, .cast-overlay, .blocked-modal-overlay",
+          ".modal-overlay, .source-dropdown, .context-menu, .pop-menu, .trailer-overlay, .tv-upnext-overlay, .cast-overlay, .blocked-modal-overlay",
         );
     const visible =
       !occludedByOverlay &&

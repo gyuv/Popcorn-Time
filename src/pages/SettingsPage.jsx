@@ -241,11 +241,12 @@ function ResetConfirmDialog({ onConfirm, onCancel }) {
           style={{
             fontFamily: "var(--font-display)",
             fontSize: 26,
-            letterSpacing: 1,
+            fontWeight: 800,
+            letterSpacing: "-0.05em",
             marginBottom: 10,
           }}
         >
-          RESET POPCORN-TIME?
+          Reset Popcorn-Time?
         </div>
         <div
           style={{
@@ -348,7 +349,8 @@ function ConfirmDialog({
           style={{
             fontFamily: "var(--font-display)",
             fontSize: 22,
-            letterSpacing: 1,
+            fontWeight: 800,
+            letterSpacing: "-0.05em",
             marginBottom: 10,
           }}
         >
@@ -840,8 +842,13 @@ function HomeLayoutSection() {
         >
           Row display style
         </div>
-        <div style={{ display: "flex", gap: 10 }}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
           {[
+            {
+              value: "shelf",
+              label: "Shelves",
+              desc: "Side-scrolling rows of posters",
+            },
             {
               value: "carousel",
               label: "Carousel",
@@ -1279,7 +1286,7 @@ function BackupRestoreSection({ onRestored }) {
 // ── Appearance Section ────────────────────────────────────────────────────────
 function AppearanceSection() {
   const [accent, setAccent] = useState(
-    () => storage.get(STORAGE_KEYS.ACCENT_COLOR) || "red",
+    () => storage.get(STORAGE_KEYS.ACCENT_COLOR) || "afterlight",
   );
   const [fontSize, setFontSize] = useState(
     () => storage.get(STORAGE_KEYS.FONT_SIZE) || "normal",
@@ -1311,7 +1318,7 @@ function AppearanceSection() {
 
   // Remember the committed (saved) values to revert on unmount if unsaved
   const committedRef = useRef({
-    accent: storage.get(STORAGE_KEYS.ACCENT_COLOR) || "red",
+    accent: storage.get(STORAGE_KEYS.ACCENT_COLOR) || "afterlight",
     theme: storage.get(STORAGE_KEYS.THEME) || "dark",
     customVars: storage.get(STORAGE_KEYS.CUSTOM_THEME_VARS) || {
       ...DEFAULT_CUSTOM_VARS,
@@ -3092,10 +3099,10 @@ function SettingsTopBar({ sectionRefs, contentRef }) {
         marginTop: 0,
         position: isTv ? "static" : "sticky",
         top: 0,
-        zIndex: 100,
+        zIndex: 90,
         background: "var(--bg, #141414)",
         borderBottom: "1px solid var(--border)",
-        padding: isTv ? "0 36px" : "0 48px",
+        padding: isTv ? "0 36px" : "0 var(--gutter)",
         backdropFilter: "blur(12px)",
       }}
     >
@@ -3294,6 +3301,7 @@ function SettingsTopBar({ sectionRefs, contentRef }) {
             <button
               onClick={() => setSearchOpen(true)}
               style={{
+                whiteSpace: "nowrap",
                 display: "flex",
                 alignItems: "center",
                 gap: 8,
@@ -3764,18 +3772,19 @@ export default function SettingsPage({
       <div
         ref={contentRef}
         className="fade-in"
-        style={{ padding: "40px 48px 80px" }}
+        style={{ padding: "40px var(--gutter) 80px" }}
       >
         {/* Page title */}
         <div
           style={{
             fontFamily: "var(--font-display)",
             fontSize: 48,
-            letterSpacing: 1,
+            fontWeight: 800,
+            letterSpacing: "-0.05em",
             marginBottom: 6,
           }}
         >
-          SETTINGS
+          Settings
         </div>
         <div style={{ color: "var(--text3)", fontSize: 14, marginBottom: 48 }}>
           App configuration for Popcorn-Time
