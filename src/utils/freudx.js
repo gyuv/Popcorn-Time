@@ -204,6 +204,19 @@ export async function fetchFreudxServers(freudxUrl) {
   );
 
   const servers = resolved.filter(Boolean);
+  // Prefer Byse/LuLu over DDoS-Guard-protected VOE when available
+  servers.sort((a, b) => {
+    const aVoe = /voe/i.test(a.label) ? 1 : 0;
+    const bVoe = /voe/i.test(b.label) ? 1 : 0;
+    return aVoe - bVoe;
+  });
+  if (servers.length === 0 && firstParsed.embedUrl) {
+    servers.push({
+      id: "freudx_0",
+      label: "Freudx Server 1",
+      embedUrl: firstParsed.embedUrl,
+    });
+  }
   if (servers.length > 0) _serverCache.set(freudxUrl, servers);
   return servers;
 }

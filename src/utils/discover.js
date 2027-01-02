@@ -8,7 +8,6 @@ export const CATEGORIES = [
   { id: "movie", label: "Movies" },
   { id: "tv", label: "Series" },
   { id: "anime", label: "Anime" },
-  { id: "cc", label: "CC" },
 ];
 
 export const GENRES = [
@@ -63,7 +62,7 @@ export async function fetchDiscoverPage({
   itemRestricted,
 }) {
   const genreObj = GENRES.find((g) => g.id === genreId);
-  const isCc = genreId === "cc" || category === "cc";
+  const isCc = genreId === "cc";
   if (isCc) {
     try {
       const [fxRes, kpmRes] = await Promise.allSettled([
@@ -242,7 +241,7 @@ export function useDiscoverResults({
 
   useEffect(() => {
     const gen = ++genRef.current;
-    const isCcMode = prefs.category === "cc" || prefs.genreId === "cc";
+    const isCcMode = prefs.genreId === "cc";
     if ((!apiKey && !isCcMode) || offline || !isFiltered) {
       setItems([]);
       setPage(1);
