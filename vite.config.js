@@ -18,10 +18,26 @@ const scalableText = {
   },
 };
 
+// The same for inline styles: `fontSize: 14` in a component.
+const scalableInlineText = {
+  name: "scalable-inline-text",
+  enforce: "pre",
+  transform(code, id) {
+    if (!/\/src\/.*\.jsx$/.test(id)) return null;
+    return {
+      code: code.replace(
+        /\bfontSize: (\d+(?:\.\d+)?)(?=\s*[,}])/g,
+        'fontSize: "calc($1px * var(--text-scale, 1))"',
+      ),
+      map: null,
+    };
+  },
+};
+
 export default defineConfig(({ mode }) => {
   const isDist = process.env.ELECTRON_DIST === "1";
   return {
-    plugins: [react()],
+    plugins: [scalableInlineText, react()],
     base: "./",
     css: { postcss: { plugins: [scalableText] } },
     define: {

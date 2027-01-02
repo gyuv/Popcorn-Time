@@ -3,6 +3,18 @@
     <head>
         <meta charset="UTF-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+        <script>
+            // Android TVs report anything from 960 to 3840 CSS pixels for the same
+            // size of picture. Laying out at one width and letting the WebView scale
+            // it makes the interface look the same on all of them. This has to run
+            // while the head is parsed, before the first layout.
+            (function () {
+                try {
+                    if (!window.AndroidBridge || window.AndroidBridge.getDeviceType() === "mobile") return;
+                    document.querySelector("meta[name=viewport]").setAttribute("content", "width=1280");
+                } catch (e) {}
+            })();
+        </script>
         <meta name="theme-color" content="#0b0c0f" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />

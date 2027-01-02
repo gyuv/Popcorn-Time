@@ -461,6 +461,8 @@ export default function HomePage({
   if (isAndroidTv()) {
     return (
       <TvHomeView
+        key={tmdbLangTick} // refetch every row in the new language
+        layout={layout}
         trending={trending}
         trendingTV={trendingTV}
         loading={loading}
@@ -482,6 +484,11 @@ export default function HomePage({
         onToggleFavorite={onToggleFavorite}
         apiKey={apiKey}
         onOpenPrefs={onOpenPrefs}
+        tonight={tonight}
+        pool={pool}
+        rowStyle={viewMode}
+        onNavigate={onNavigate}
+        active={active}
       />
     );
   }

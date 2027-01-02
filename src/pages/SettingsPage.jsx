@@ -8,11 +8,13 @@ import {
   clearAppCaches,
 } from "../utils/storage";
 import {
+  isAndroidApp,
   isAndroidTv,
   isElectronDesktop,
   isWebApp,
   openExternalUrl,
 } from "../utils/platform";
+import { setGamepadFocus } from "../utils/gamepadSpatialNav";
 import { clearTmdbCache } from "../utils/api";
 import {
   ACCENT_PRESETS,
@@ -56,6 +58,18 @@ import {
 function SettingsSelect({ value, onChange, options, style }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
+  const activeRef = useRef(null);
+  const triggerRef = useRef(null);
+
+  // With a remote, start on the current choice and come back to the button after.
+  useEffect(() => {
+    if (open && isAndroidTv() && activeRef.current)
+      setGamepadFocus(activeRef.current);
+  }, [open]);
+  const close = () => {
+    setOpen(false);
+    if (isAndroidTv()) setGamepadFocus(triggerRef.current);
+  };
   const selectedLabel =
     options.find((o) => String(o.value) === String(value))?.label ?? value;
 
@@ -74,6 +88,7 @@ function SettingsSelect({ value, onChange, options, style }) {
     >
       {/* Trigger button */}
       <button
+        ref={triggerRef}
         type="button"
         onClick={() => setOpen((o) => !o)}
         style={{
@@ -123,54 +138,26 @@ function SettingsSelect({ value, onChange, options, style }) {
         </svg>
       </button>
 
-      {/* Dropdown panel */}
+      {/* `pop-menu` keeps remotes and controllers inside the open list. */}
       {open && (
-        <div
-          style={{
-            position: "absolute",
-            top: "calc(100% + 6px)",
-            left: 0,
-            zIndex: 999,
-            background: "var(--surface3)",
-            border: "1px solid var(--border)",
-            borderRadius: 10,
-            boxShadow: "0 12px 40px rgba(0,0,0,0.55)",
-            minWidth: "100%",
-            maxHeight: 280,
-            overflowY: "auto",
-            padding: "4px",
-          }}
-        >
+        <div className="pop-menu select-menu" role="listbox">
           {options.map((o) => {
             const active = String(o.value) === String(value);
             return (
-              <div
+              <button
                 key={o.value}
-                onMouseDown={() => {
+                type="button"
+                role="option"
+                aria-selected={active}
+                ref={active ? activeRef : undefined}
+                className={`filter-option${active ? " filter-option--on" : ""}`}
+                onClick={() => {
                   onChange(o.value);
-                  setOpen(false);
-                }}
-                style={{
-                  padding: "8px 12px",
-                  fontSize: 14,
-                  borderRadius: 7,
-                  cursor: "pointer",
-                  color: active ? "var(--red)" : "var(--text)",
-                  background: active ? "rgba(229,9,20,0.10)" : "transparent",
-                  fontWeight: active ? 600 : 400,
-                  transition: "background 0.1s, color 0.1s",
-                  whiteSpace: "nowrap",
-                }}
-                onMouseEnter={(e) => {
-                  if (!active)
-                    e.currentTarget.style.background = "rgba(255,255,255,0.06)";
-                }}
-                onMouseLeave={(e) => {
-                  if (!active) e.currentTarget.style.background = "transparent";
+                  close();
                 }}
               >
                 {o.label}
-              </div>
+              </button>
             );
           })}
         </div>
@@ -1135,21 +1122,38 @@ function ScheduledBackupSection() {
 function BackupRestoreSection({ onRestored }) {
   const [restoreStatus, setRestoreStatus] = useState(null);
 
-  const handleExport = () => {
+  const fileRef = useRef(null);
+
+  const handleExport = async () => {
     const backup = {
       version: 1,
       exportedAt: new Date().toISOString(),
       data: collectBackupData(),
     };
-    const blob = new Blob([JSON.stringify(backup, null, 2)], {
-      type: "application/json",
-    });
-    const url = URL.createObjectURL(blob);
+    const text = JSON.stringify(backup, null, 2);
+    const name = `popcorn-time-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    // Android's WebView ignores download links, so its shell writes the file.
+    if (isAndroidApp()) {
+      const res = await window.electron
+        .saveTextFile({ name, text })
+        .catch((e) => ({ ok: false, error: e.message }));
+      setRestoreStatus(
+        res?.ok
+          ? `✓ Saved to Downloads as ${name}`
+          : `✕ ${res?.error || "Could not save the backup."}`,
+      );
+      setTimeout(() => setRestoreStatus(null), 8000);
+      return;
+    }
+    const url = URL.createObjectURL(
+      new Blob([text], { type: "application/json" }),
+    );
     const a = document.createElement("a");
     a.href = url;
-    a.download = `streambert-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = name;
     a.click();
-    URL.revokeObjectURL(url);
+    // iOS reads the file after the click returns.
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
   };
 
   const handleImport = (e) => {
@@ -1186,8 +1190,8 @@ function BackupRestoreSection({ onRestored }) {
           lineHeight: 1.6,
         }}
       >
-        Export your watchlist, watch history, progress, and all settings to a
-        JSON file. Import it later to restore everything, useful before
+        Export your watchlist, favourites, watch history, progress, and all
+        settings to a file. API keys are not included. Import it later to restore everything, useful before
         reinstalling or switching devices.
       </div>
       <div
@@ -1201,36 +1205,19 @@ function BackupRestoreSection({ onRestored }) {
         <button className="btn btn-primary" onClick={handleExport}>
           ⬆ Export Backup
         </button>
-        <label
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: 8,
-            padding: "9px 18px",
-            background: "var(--surface2)",
-            border: "1px solid var(--border)",
-            borderRadius: 8,
-            fontSize: 14,
-            fontWeight: 600,
-            color: "var(--text)",
-            cursor: "pointer",
-            transition: "background 0.15s",
-          }}
-          onMouseEnter={(e) =>
-            (e.currentTarget.style.background = "var(--surface)")
-          }
-          onMouseLeave={(e) =>
-            (e.currentTarget.style.background = "var(--surface2)")
-          }
+        <button
+          className="btn btn-secondary"
+          onClick={() => fileRef.current?.click()}
         >
           ⬇ Import Backup
-          <input
-            type="file"
-            accept=".json,application/json"
-            onChange={handleImport}
-            style={{ display: "none" }}
-          />
-        </label>
+        </button>
+        <input
+          ref={fileRef}
+          type="file"
+          accept=".json,application/json"
+          onChange={handleImport}
+          style={{ display: "none" }}
+        />
         {restoreStatus && (
           <span
             style={{
@@ -1826,7 +1813,7 @@ function StartPageSection() {
           lineHeight: 1.6,
         }}
       >
-        Choose which page opens when you launch Streambert.
+        Choose which page opens when you launch Popcorn-Time.
       </div>
       <div
         style={{
@@ -2490,7 +2477,7 @@ function DiscordRpcSection() {
         />
         <ToggleRow
           label="Show cover art"
-          description="Uses the movie/show poster as the large image. When off, only the Streambert icon is shown."
+          description="Uses the movie/show poster as the large image. When off, only the Popcorn-Time icon is shown."
           value={showCover}
           onChange={setShowCover}
           disabled={!enabled}
@@ -2504,7 +2491,7 @@ function DiscordRpcSection() {
         />
         <ToggleRow
           label="Show GitHub button"
-          description="Adds a button linking to the Streambert GitHub repository."
+          description="Adds a button linking to the Popcorn-Time GitHub repository."
           value={showButton}
           onChange={setShowButton}
           disabled={!enabled}
@@ -3311,24 +3298,11 @@ function SettingsTopBar({ sectionRefs, contentRef }) {
           </button>
 
           {navOpen && (
-            <div
-              style={{
-                position: "absolute",
-                top: "calc(100% + 6px)",
-                right: 0,
-                zIndex: 200,
-                background: "var(--surface3)",
-                border: "1px solid var(--border)",
-                borderRadius: 12,
-                boxShadow: "0 20px 60px rgba(0,0,0,0.55)",
-                minWidth: 230,
-                padding: 6,
-              }}
-            >
+            <div className="pop-menu section-menu">
               {SECTION_NAV.map((s) => (
                 <button
                   key={s.id}
-                  onMouseDown={() => scrollTo(s.id)}
+                  onClick={() => scrollTo(s.id)}
                   style={{
                     display: "flex",
                     alignItems: "center",
@@ -3640,7 +3614,7 @@ export default function SettingsPage({
       {showDeleteDlConfirm && (
         <ConfirmDialog
           title="DELETE ALL DOWNLOADS?"
-          description="This will permanently delete all video files downloaded through Streambert and remove them from the download list."
+          description="This will permanently delete all video files downloaded through Popcorn-Time and remove them from the download list."
           confirmLabel="Yes, Delete All"
           onConfirm={async () => {
             setShowDeleteDlConfirm(false);
@@ -4407,7 +4381,7 @@ export default function SettingsPage({
             <div style={{ padding: "22px 24px" }}>
               <CleanRow
                 title="Install Location"
-                description="Opens the folder where Streambert is installed."
+                description="Opens the folder where Popcorn-Time is installed."
                 buttonLabel="Open Folder"
                 onAction={async () => {
                   const p = await window.electron?.getInstallPath?.();
@@ -4453,7 +4427,7 @@ export default function SettingsPage({
             <div style={{ padding: "22px 24px" }}>
               <CleanRow
                 title="Delete All Downloads"
-                description="Permanently deletes all video files that were downloaded through Streambert and removes them from the download list. Only files downloaded through the app will be deleted, nothing else in your folder is touched."
+                description="Permanently deletes all video files that were downloaded through Popcorn-Time and removes them from the download list. Only files downloaded through the app will be deleted, nothing else in your folder is touched."
                 buttonLabel="Delete All"
                 onAction={() =>
                   new Promise((resolve) => {

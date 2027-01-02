@@ -5,6 +5,8 @@
 // inside it) from navigation. Add `data-gamepad-close` to a modal's
 // close/cancel button so Back / B can find it reliably.
 
+import { nativePixelRatio } from "./platform";
+
 const FOCUSABLE_SELECTOR = [
   "a[href]",
   "button:not(:disabled)",
@@ -157,7 +159,7 @@ export function confirmGamepadFocus() {
     try {
       if (window.AndroidBridge?.showKeyboardAt) {
         const rect = el.getBoundingClientRect();
-        const dpr = window.devicePixelRatio || 1;
+        const dpr = nativePixelRatio();
         window.AndroidBridge.showKeyboardAt(
           Math.round((rect.left + rect.width / 2) * dpr),
           Math.round((rect.top + rect.height / 2) * dpr),
@@ -184,7 +186,9 @@ export function dismissActiveOverlay() {
     return true;
   }
   if (root instanceof HTMLElement) {
-    root.click();
+    // Menus close on a press outside them, other overlays on their backdrop.
+    document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    if (root.isConnected) root.click();
     return true;
   }
   return false;
@@ -223,14 +227,57 @@ function pickInitial(candidates, scope = document) {
   return best;
 }
 
+/** Left/right changes sliders and number fields, which a remote can't drag. */
+function nudgeValue(el, direction) {
+  if (!(el instanceof HTMLInputElement) || !/^(range|number)$/.test(el.type))
+    return false;
+  try {
+    if (direction === "right") el.stepUp();
+    else el.stepDown();
+  } catch {
+    return false;
+  }
+  // React tracks the value it last set and ignores events that match it.
+  const value = el.value;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(
+    el,
+    value,
+  );
+  el._valueTracker?.setValue("");
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+  return true;
+}
+
 export function moveGamepadFocus(direction) {
-  const candidates = getCandidates();
+  let candidates = getCandidates();
   if (candidates.length === 0) return false;
 
   const from = getGamepadFocus();
   if (!from || !candidates.includes(from)) {
     setGamepadFocus(pickInitial(candidates, getScopeRoot()));
     return true;
+  }
+  const horizontal = direction === "left" || direction === "right";
+  if (horizontal && nudgeValue(from, direction)) return true;
+
+  // Side-by-side panes (keyboard | results): up and down stay in their pane,
+  // left and right only cross over at its edge.
+  const zone = from.closest("[data-nav-zone]");
+  if (zone) {
+    const inside = candidates.filter((el) => zone.contains(el));
+    const sign = direction === "right" ? 1 : -1;
+    const box = from.getBoundingClientRect();
+    const more =
+      !horizontal ||
+      inside.some((el) => {
+        const r = el.getBoundingClientRect();
+        return (
+          el !== from &&
+          (r.left + r.width / 2 - box.left - box.width / 2) * sign > 4 &&
+          Math.min(box.bottom, r.bottom) - Math.max(box.top, r.top) > 2
+        );
+      });
+    if (more) candidates = inside;
   }
 
   const fromRect = from.getBoundingClientRect();
@@ -242,7 +289,7 @@ export function moveGamepadFocus(direction) {
 
   if (direction === "left" || direction === "right") {
     const dir = direction === "right" ? 1 : -1;
-    // Pass 1: strictly elements sharing vertical overlap (same visual row)
+    // Only elements sharing vertical overlap, i.e. the same visual row
     for (const el of candidates) {
       if (el === from) continue;
       const r = el.getBoundingClientRect();
@@ -259,24 +306,7 @@ export function moveGamepadFocus(direction) {
         best = el;
       }
     }
-    // Pass 2: fallback if no exact overlap
-    if (!best) {
-      for (const el of candidates) {
-        if (el === from) continue;
-        const r = el.getBoundingClientRect();
-        const cx = r.left + r.width / 2;
-        const cy = r.top + r.height / 2;
-        const dx = (cx - fromCx) * dir;
-        if (dx <= 4) continue;
-        const dy = Math.abs(cy - fromCy);
-        if (dy > 120) continue;
-        const score = dx + dy * 2.5;
-        if (score < bestScore) {
-          bestScore = score;
-          best = el;
-        }
-      }
-    }
+    // Nothing further in this row: stay put instead of jumping diagonally.
   } else {
     const dir = direction === "down" ? 1 : -1;
     // Row-banded vertical search: prefer the nearest vertical row below/above

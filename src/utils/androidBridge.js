@@ -18,6 +18,19 @@
       deviceType === "mobile" ? "android-mobile" : "android-tv",
     );
   } catch {}
+  // Safety net for the fixed TV layout set in index.html: if this WebView does not
+  // scale the page to fit, part of it would be off screen, so go back to normal.
+  if (deviceType === "tv") {
+    window.addEventListener("load", () => {
+      setTimeout(() => {
+        const vv = window.visualViewport;
+        if (vv && vv.width < window.innerWidth * 0.97)
+          document
+            .querySelector("meta[name=viewport]")
+            ?.setAttribute("content", "width=device-width, initial-scale=1");
+      }, 400);
+    });
+  }
   const listeners = new Map(); // channel -> Set<fn>
   const pending = new Map(); // callId -> { resolve, reject }
   let nextCallId = 1;
@@ -313,6 +326,7 @@
     // Auto-updater (APK support — distinct Mobile vs TV APK format)
     detectUpdateFormat: async () =>
       deviceType === "mobile" ? "apk_mobile" : "apk_tv",
+    saveTextFile: (args) => invokeAsync("saveTextFile", args),
     downloadAndInstallUpdate: (args) =>
       invokeAsync("downloadAndInstallUpdate", args),
     cancelUpdate: async () => {

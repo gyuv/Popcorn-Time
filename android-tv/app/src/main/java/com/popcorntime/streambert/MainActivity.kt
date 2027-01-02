@@ -1,5 +1,13 @@
 package com.popcorntime.streambert
 
+import androidx.activity.result.contract.ActivityResultContracts
+import android.widget.Toast
+import android.webkit.ValueCallback
+import android.provider.MediaStore
+import android.os.Environment
+import android.os.Build
+import android.content.pm.PackageManager
+import android.content.ContentValues
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
@@ -51,6 +59,13 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 class MainActivity : AppCompatActivity() {
+
+    // File picker for <input type="file">, used by Settings > Import Backup.
+    private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
+    private val filePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        fileChooserCallback?.onReceiveValue(uri?.let { arrayOf(it) })
+        fileChooserCallback = null
+    }
 
     private lateinit var rootContainer: FrameLayout
     private lateinit var mainWebView: WebView
@@ -995,6 +1010,28 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             webChromeClient = object : WebChromeClient() {
+                override fun onShowFileChooser(
+                    view: WebView?,
+                    callback: ValueCallback<Array<Uri>>,
+                    params: FileChooserParams?
+                ): Boolean {
+                    fileChooserCallback?.onReceiveValue(null)
+                    fileChooserCallback = callback
+                    try {
+                        // Some file managers don't know the JSON type, so list every file.
+                        filePicker.launch(arrayOf("*/*"))
+                    } catch (_: Exception) {
+                        fileChooserCallback = null
+                        callback.onReceiveValue(null)
+                        Toast.makeText(
+                            this@MainActivity,
+                            "This device has no file picker. Install a file manager app, then try again.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                    return true
+                }
+
                 override fun onConsoleMessage(consoleMessage: android.webkit.ConsoleMessage?): Boolean {
                     if (consoleMessage != null) {
                         android.util.Log.e(
@@ -1657,7 +1694,17 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         } else {
-            if (!textInputFocused) {
+            // An open keyboard handles the remote before this method is called. A key
+            // that still arrives means it is closed, even if a text field has focus,
+            // so the D-pad must always move through the app. Left and right stay
+            // with the field (the page decides), as does Enter on a real keyboard.
+            val isTyping = textInputFocused && when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_UP,
+                KeyEvent.KEYCODE_DPAD_DOWN,
+                KeyEvent.KEYCODE_DPAD_CENTER -> false
+                else -> true
+            }
+            if (!isTyping) {
                 if (!mainWebView.hasFocus()) {
                     mainWebView.requestFocus()
                 }
@@ -1951,6 +1998,10 @@ class MainActivity : AppCompatActivity() {
             mainHandler.post { openExternalUrl(url) }
         }
 
+        /** Lets the page convert its own pixels to screen pixels at any scale. */
+        @JavascriptInterface
+        fun getViewWidth(): Int = mainWebView.width
+
         @JavascriptInterface
         fun showKeyboard() {
             mainHandler.post {
@@ -2177,6 +2228,47 @@ class MainActivity : AppCompatActivity() {
                 val url = JSONObject(argsJson).optString("url")
                 val uri = SubtitleService.fetchReleaseImage(url)
                 resolveMainAsync(callId, true, if (uri != null) JSONObject.quote(uri) else "null")
+            }
+        }
+
+        /** Saves a text file to the public Downloads folder, where it survives an uninstall. */
+        @JavascriptInterface
+        fun saveTextFile(callId: Int, argsJson: String) {
+            bgExecutor.submit {
+                val result = JSONObject()
+                try {
+                    val args = JSONObject(argsJson)
+                    val name = File(args.getString("name")).name
+                    val bytes = args.getString("text").toByteArray()
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        val values = ContentValues().apply {
+                            put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                            put(MediaStore.MediaColumns.MIME_TYPE, "application/json")
+                            put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                        }
+                        val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                            ?: throw IllegalStateException("Downloads folder is not available")
+                        contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                            ?: throw IllegalStateException("Could not write the file")
+                        result.put("ok", true)
+                    } else if (checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
+                        PackageManager.PERMISSION_GRANTED
+                    ) {
+                        mainHandler.post {
+                            requestPermissions(arrayOf(android.Manifest.permission.WRITE_EXTERNAL_STORAGE), 7001)
+                        }
+                        result.put("ok", false).put("error", "Allow storage access, then export again.")
+                    } else {
+                        @Suppress("DEPRECATION")
+                        val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                        dir.mkdirs()
+                        File(dir, name).writeBytes(bytes)
+                        result.put("ok", true)
+                    }
+                } catch (e: Exception) {
+                    result.put("ok", false).put("error", e.message ?: "Could not save the file")
+                }
+                resolveMainAsync(callId, true, result.toString())
             }
         }
 

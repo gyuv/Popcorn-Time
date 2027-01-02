@@ -1,35 +1,45 @@
 import { useState } from "react";
 import { CloseIcon, CheckIcon } from "./Icons";
-import { getPreferredAudioLang, setPreferredAudioLang } from "./AudioPrefButton";
+import {
+  getPreferredAudioLang,
+  setPreferredAudioLang,
+} from "./AudioPrefButton";
+import {
+  HOME_ROWS,
+  ROW_STYLES,
+  loadHomeLayout,
+  loadHomeViewMode,
+  saveHomeLayout,
+  saveHomeViewMode,
+} from "../utils/homeLayout";
+import { announceSaved } from "../utils/useAutoSave";
 import { storage, STORAGE_KEYS } from "../utils/storage";
 import {
-  TV_THEME_PRESETS,
   PREFERRED_LANGUAGES,
   loadTvPrefs,
   saveTvPrefs,
-  applyTvThemePreset,
 } from "../utils/tvPrefs";
 import {
+  ACCENT_PRESETS,
+  THEME_PRESETS,
+  applyAccentColor,
+  applyTheme,
   applyThumbnailScale,
   clampThumbnailScale,
   THUMBNAIL_SCALE_MIN,
   THUMBNAIL_SCALE_MAX,
 } from "../utils/appearance";
 
-const ROW_LABELS = [
-  { id: "continue", label: "Continue Watching" },
-  { id: "favoriteShows", label: "Favorite TV Shows" },
-  { id: "upcomingReleases", label: "Upcoming Episodes" },
-  { id: "trendingMovies", label: "Trending Movies" },
-  { id: "trendingTV", label: "Trending Series" },
-  { id: "anime", label: "Anime Spotlight" },
-  { id: "latestMovies", label: "Latest Movies" },
-  { id: "topRated", label: "Top Rated" },
-  { id: "recommended", label: "Recommended for You" },
-];
-
 export default function TvPreferencesModal({ onClose }) {
   const [prefs, setPrefs] = useState(loadTvPrefs);
+  const [rowStyle, setRowStyle] = useState(loadHomeViewMode);
+  const [layout, setLayout] = useState(loadHomeLayout);
+  const [theme, setTheme] = useState(
+    () => storage.get(STORAGE_KEYS.THEME) || "afterlight",
+  );
+  const [accent, setAccent] = useState(
+    () => storage.get(STORAGE_KEYS.ACCENT_COLOR) || "afterlight",
+  );
   const [autoplayEnabled, setAutoplayEnabled] = useState(
     () => storage.get(STORAGE_KEYS.AUTOPLAY_NEXT_ENABLED) ?? true,
   );
@@ -70,19 +80,22 @@ export default function TvPreferencesModal({ onClose }) {
   const setIntroMode = (mode) => {
     setIntroSkipMode(mode);
     storage.set(STORAGE_KEYS.INTRO_SKIP_MODE, mode);
-    window.dispatchEvent(new CustomEvent("popcorntime:tv-prefs-changed", { detail: prefs }));
+    window.dispatchEvent(
+      new CustomEvent("popcorntime:tv-prefs-changed", { detail: prefs }),
+    );
   };
 
   const updatePrefs = (patch) => {
     const next = { ...prefs, ...patch };
     setPrefs(next);
     saveTvPrefs(next);
-    if (patch.themePreset) applyTvThemePreset(patch.themePreset);
   };
 
   const toggleRow = (id) => {
-    const nextRows = { ...prefs.showRows, [id]: !prefs.showRows[id] };
-    updatePrefs({ showRows: nextRows });
+    const visible = { ...layout.visible, [id]: !layout.visible[id] };
+    setLayout({ ...layout, visible });
+    saveHomeLayout(layout.order, visible);
+    announceSaved();
   };
 
   const toggleLanguage = (code) => {
@@ -103,9 +116,9 @@ export default function TvPreferencesModal({ onClose }) {
       <div className="tv-prefs-modal" onClick={(e) => e.stopPropagation()}>
         <div className="tv-prefs-header">
           <div>
-            <div className="tv-prefs-title">TV Experience & Preferences</div>
+            <div className="tv-prefs-title">Quick settings</div>
             <div className="tv-prefs-sub">
-              Customize dark theme, card layout, preferred languages, and home shelves
+              The same settings as the Settings page, one press away
             </div>
           </div>
           <button
@@ -119,30 +132,54 @@ export default function TvPreferencesModal({ onClose }) {
         </div>
 
         <div className="tv-prefs-body">
-          {/* Theme Presets */}
           <div className="tv-prefs-section">
-            <div className="tv-prefs-label">Dark Environment Theme</div>
+            <div className="tv-prefs-label">Theme</div>
             <div className="tv-prefs-grid">
-              {TV_THEME_PRESETS.map((p) => {
-                const active = prefs.themePreset === p.id;
-                return (
-                  <button
-                    key={p.id}
-                    className={`tv-pref-chip${active ? " tv-pref-chip--active" : ""}`}
-                    onClick={() => updatePrefs({ themePreset: p.id })}
-                  >
-                    <span
-                      className="tv-pref-swatch"
-                      style={{
-                        background: p.bg,
-                        borderColor: p.accentHex,
-                        boxShadow: `inset 0 0 0 4px ${p.accentHex}`,
-                      }}
-                    />
-                    <span>{p.name}</span>
-                  </button>
-                );
-              })}
+              {THEME_PRESETS.filter((t) => t.vars).map((t) => (
+                <button
+                  key={t.id}
+                  className={`tv-pref-chip${theme === t.id ? " tv-pref-chip--active" : ""}`}
+                  onClick={() => {
+                    setTheme(t.id);
+                    storage.set(STORAGE_KEYS.THEME, t.id);
+                    applyTheme(t.id);
+                    announceSaved();
+                  }}
+                >
+                  <span
+                    className="tv-pref-swatch"
+                    style={{ background: t.vars["--surface2"] }}
+                  />
+                  <span>{t.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="tv-prefs-section">
+            <div className="tv-prefs-label">Accent colour</div>
+            <div className="tv-prefs-grid">
+              {ACCENT_PRESETS.map((a) => (
+                <button
+                  key={a.id}
+                  className={`tv-pref-chip${accent === a.id ? " tv-pref-chip--active" : ""}`}
+                  onClick={() => {
+                    setAccent(a.id);
+                    storage.set(STORAGE_KEYS.ACCENT_COLOR, a.id);
+                    applyAccentColor(a.id);
+                    window.dispatchEvent(
+                      new CustomEvent("streambert:player-settings-changed"),
+                    );
+                    announceSaved();
+                  }}
+                >
+                  <span
+                    className="tv-pref-swatch"
+                    style={{ background: a.color }}
+                  />
+                  <span>{a.label}</span>
+                </button>
+              ))}
             </div>
           </div>
 
@@ -164,6 +201,26 @@ export default function TvPreferencesModal({ onClose }) {
                 {prefs.cardStyle === "landscape" && <CheckIcon size={13} />}
                 <span>Cinema Backdrop (16:9)</span>
               </button>
+            </div>
+          </div>
+
+          <div className="tv-prefs-section">
+            <div className="tv-prefs-label">Row style</div>
+            <div className="tv-prefs-row">
+              {ROW_STYLES.map((r) => (
+                <button
+                  key={r.id}
+                  className={`tv-pref-chip${rowStyle === r.id ? " tv-pref-chip--active" : ""}`}
+                  onClick={() => {
+                    setRowStyle(r.id);
+                    saveHomeViewMode(r.id);
+                    announceSaved();
+                  }}
+                >
+                  {rowStyle === r.id && <CheckIcon size={13} />}
+                  <span>{r.label}</span>
+                </button>
+              ))}
             </div>
           </div>
 
@@ -230,7 +287,8 @@ export default function TvPreferencesModal({ onClose }) {
                 className={`tv-pref-chip${autoplayEnabled ? " tv-pref-chip--active" : ""}`}
                 onClick={cycleAutoplayDuration}
               >
-                Up Next Timer: {autoplayDuration === 0 ? "Manual" : `${autoplayDuration}s`}
+                Up Next Timer:{" "}
+                {autoplayDuration === 0 ? "Manual" : `${autoplayDuration}s`}
               </button>
             </div>
             <div className="tv-prefs-row" style={{ marginTop: 4 }}>
@@ -269,7 +327,8 @@ export default function TvPreferencesModal({ onClose }) {
           {/* Preferred Content Languages (Multi-select) */}
           <div className="tv-prefs-section">
             <div className="tv-prefs-label">
-              Preferred Content Languages (Multi-Select — Filters Home Titles & Posters)
+              Preferred Content Languages (Multi-Select — Filters Home Titles &
+              Posters)
             </div>
             <div className="tv-prefs-row">
               <button
@@ -299,13 +358,13 @@ export default function TvPreferencesModal({ onClose }) {
           <div className="tv-prefs-section">
             <div className="tv-prefs-label">Home Shelves</div>
             <div className="tv-prefs-row">
-              {ROW_LABELS.map((r) => (
+              {HOME_ROWS.map((r) => (
                 <button
                   key={r.id}
-                  className={`tv-pref-chip${prefs.showRows[r.id] ? " tv-pref-chip--active" : ""}`}
+                  className={`tv-pref-chip${layout.visible[r.id] ? " tv-pref-chip--active" : ""}`}
                   onClick={() => toggleRow(r.id)}
                 >
-                  {prefs.showRows[r.id] && <CheckIcon size={13} />}
+                  {layout.visible[r.id] && <CheckIcon size={13} />}
                   <span>{r.label}</span>
                 </button>
               ))}

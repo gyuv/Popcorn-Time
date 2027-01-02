@@ -35,6 +35,28 @@ const BROWSE_LINKS = [
   { category: "anime", label: "Anime", Icon: SparkIcon },
 ];
 
+/** Movies / Series / Anime navigation, shared by the web header and the TV bar. */
+function useBrowse(page, onNavigate) {
+  const [category, setCategory] = useState(() => loadTvPrefs().category);
+
+  useEffect(() => {
+    const onPrefs = (e) => setCategory((e.detail || loadTvPrefs()).category);
+    window.addEventListener("popcorntime:tv-prefs-changed", onPrefs);
+    return () =>
+      window.removeEventListener("popcorntime:tv-prefs-changed", onPrefs);
+  }, []);
+
+  const browse = (next) => {
+    setBrowseFilters(
+      next === "all" ? EMPTY_FILTERS : { ...EMPTY_FILTERS, category: next },
+    );
+    if (page !== "home") onNavigate("home");
+    else document.querySelector(".main")?.scrollTo?.(0, 0);
+  };
+
+  return { category, browse };
+}
+
 export default function AppNav(props) {
   return isAndroidTv() ? <TvTopBar {...props} /> : <HeaderNav {...props} />;
 }
@@ -56,16 +78,9 @@ function HeaderNav({
 }) {
   const desktop = isElectronDesktop();
   const seasonalEvent = useSeasonalEvent();
-  const [category, setCategory] = useState(() => loadTvPrefs().category);
+  const { category, browse } = useBrowse(page, onNavigate);
   const [scrolled, setScrolled] = useState(false);
   const [listOpen, setListOpen] = useState(false);
-
-  useEffect(() => {
-    const onPrefs = (e) => setCategory((e.detail || loadTvPrefs()).category);
-    window.addEventListener("popcorntime:tv-prefs-changed", onPrefs);
-    return () =>
-      window.removeEventListener("popcorntime:tv-prefs-changed", onPrefs);
-  }, []);
 
   // The header floats transparently over artwork and turns solid on scroll.
   useEffect(() => {
@@ -79,13 +94,6 @@ function HeaderNav({
 
   useEffect(() => setListOpen(false), [page]);
 
-  const browse = (next) => {
-    setBrowseFilters(
-      next === "all" ? EMPTY_FILTERS : { ...EMPTY_FILTERS, category: next },
-    );
-    if (page !== "home") onNavigate("home");
-    else document.querySelector(".main")?.scrollTo?.(0, 0);
-  };
   const closeList = useCallback(() => setListOpen(false), []);
 
   const browseLinks = BROWSE_LINKS.map((l) => ({
@@ -355,6 +363,7 @@ function TvTopBar({
   onBack,
   onOpenPrefs,
 }) {
+  const { category, browse } = useBrowse(page, onNavigate);
   const [clock, setClock] = useState(() =>
     new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
   );
@@ -382,47 +391,56 @@ function TvTopBar({
             <BackIcon />
           </button>
         )}
-        <div className="tv-brand" onClick={() => onNavigate("home")}>
+        <div className="tv-brand" onClick={() => browse("all")}>
           <div className="tv-brand-logo">
             <StreambertLogo />
           </div>
-          <span className="tv-brand-name">POPCORN-TIME</span>
+          <span className="app-brand-name">
+            popcorn<b>time</b>
+          </span>
         </div>
       </div>
 
       <nav className="tv-topbar-nav">
         <button
-          className={`tv-nav-pill${page === "home" ? " tv-nav-pill--active" : ""}`}
-          onClick={() => onNavigate("home")}
+          className="tv-nav-pill tv-nav-pill--search"
+          onClick={onSearch}
+          aria-label="Search"
         >
-          <HomeIcon />
-          <span>Home</span>
+          <SearchIcon size={19} />
         </button>
+        {BROWSE_LINKS.map((l) => (
+          <button
+            key={l.category}
+            className={`tv-nav-pill${page === "home" && category === l.category ? " tv-nav-pill--active" : ""}`}
+            onClick={() => browse(l.category)}
+          >
+            {l.label}
+          </button>
+        ))}
         <button
           className={`tv-nav-pill${page === "history" ? " tv-nav-pill--active" : ""}`}
           onClick={() => onNavigate("history")}
         >
-          <HistoryIcon />
-          <span>Library</span>
-        </button>
-        <button className="tv-nav-pill" onClick={onSearch}>
-          <SearchIcon />
-          <span>Search</span>
-        </button>
-        <button className="tv-nav-pill" onClick={onOpenPrefs}>
-          <SlidersIcon size={17} />
-          <span>Preferences</span>
-        </button>
-        <button
-          className={`tv-nav-pill${page === "settings" ? " tv-nav-pill--active" : ""}`}
-          onClick={() => onNavigate("settings")}
-        >
-          <SettingsIcon />
-          <span>Settings</span>
+          Library
         </button>
       </nav>
 
       <div className="tv-topbar-right">
+        <button
+          className="tv-nav-pill"
+          onClick={onOpenPrefs}
+          aria-label="TV preferences"
+        >
+          <SlidersIcon size={19} />
+        </button>
+        <button
+          className={`tv-nav-pill${page === "settings" ? " tv-nav-pill--active" : ""}`}
+          onClick={() => onNavigate("settings")}
+          aria-label="Settings"
+        >
+          <SettingsIcon size={19} />
+        </button>
         <span className="tv-clock">{clock}</span>
       </div>
     </header>
