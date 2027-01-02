@@ -31,6 +31,7 @@ All platform installers and APKs are built automatically via [GitHub Actions](.g
 | :--- | :--- | :--- |
 | **Website (Desktop & Mobile)** | Live Web App | **[Open Web App](https://gyuv.github.io/Popcorn-Time/)** *(auto-deployed from `main`)* |
 | **iOS (iPhone & iPad)** | Safari Full-Screen PWA | Open **[Web App](https://gyuv.github.io/Popcorn-Time/)** in Safari → **Share** → **Add to Home Screen** |
+| **iOS app (sideload)** | `popcorn-time-ios.ipa` | **[Download IPA](https://github.com/gyuv/Popcorn-Time/releases/latest/download/popcorn-time-ios.ipa)**, then install it with AltStore, SideStore or Sideloadly *(see [iOS app](#-ios-app-ipa))* |
 | **Android TV** | `popcorn-time-tv.apk` | **[Download TV APK](https://github.com/gyuv/Popcorn-Time/releases/latest/download/popcorn-time-tv.apk)** |
 | **Android Mobile** | `popcorn-time-mobile.apk` | **[Download Mobile APK](https://github.com/gyuv/Popcorn-Time/releases/latest/download/popcorn-time-mobile.apk)** |
 | **macOS (Apple Silicon & Intel)** | Universal `.dmg` | **[Download from Releases](https://github.com/gyuv/Popcorn-Time/releases/latest)** |
@@ -129,6 +130,20 @@ Touch-first portrait browsing with bottom navigation, smooth full-screen landsca
 - **Native Android TV & Mobile Shells:** Built-in `AdBlocker` keeping subtitle assets intact, HiAnime HLS resolver, D-pad spatial navigation with focus-preserving Back navigation, and VLC / MX Player external playback on Mobile.
 - **Desktop Power Features (Electron):** Offline video downloading (`yt-dlp` / `ffmpeg`), Picture-in-Picture pop-out window, Discord Rich Presence, local media folder playback, and automatic backup export/import.
 - **Private & Local-First:** Watchlist, favorites, watch progress, per-episode history, and preferences stay on your device with JSON backup support.
+
+---
+
+## 📱 iOS App (IPA)
+
+iOS only opens apps that are signed for your device, so the IPA has to be installed with a tool that signs it with your own Apple ID:
+
+1. Install [AltStore](https://altstore.io), [SideStore](https://sidestore.io) or [Sideloadly](https://sideloadly.io).
+2. Open `popcorn-time-ios.ipa` in that tool and sign in with your Apple ID.
+3. On the device, trust your Apple ID under **Settings → General → VPN & Device Management**, and turn on **Developer Mode** if iOS asks (iOS 16 and later).
+
+With a free Apple ID the signature lasts 7 days. AltStore and SideStore can renew it for you; with Sideloadly, install again. Opening the IPA any other way shows "integrity could not be verified". Requires iOS 15.4 or later and an internet connection.
+
+The app loads the live website, so new designs and features appear without reinstalling.
 
 ---
 

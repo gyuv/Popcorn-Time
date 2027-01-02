@@ -16,3 +16,9 @@ android-mobile/.gradle/
 android-mobile/app/build/
 android-mobile/local.properties
 android-mobile/app/src/main/assets/www/
+ios/PopcornTime.xcodeproj/
+ios/Info.plist
+ios/build/
+*.ipa
+*.p12
+*signing-secrets*
